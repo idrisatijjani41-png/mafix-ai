@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'mafix_automatic_story_generator_screen.dart';
+import 'mafix_character_creation_screen.dart';
 import 'mafix_scene_creation_screen.dart';
 
 class MafixAiVideoEngineScreen extends StatefulWidget {
@@ -86,6 +87,15 @@ class _MafixAiVideoEngineScreenState
       context,
       MaterialPageRoute(
         builder: (_) => const MafixAutomaticStoryGeneratorScreen(),
+      ),
+    );
+  }
+
+  void _openCharacterCreation() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const MafixCharacterCreationScreen(),
       ),
     );
   }
@@ -196,6 +206,18 @@ class _MafixAiVideoEngineScreenState
             onPressed: _openStoryGenerator,
             icon: const Icon(Icons.auto_awesome),
             label: const Text('OPEN AUTOMATIC STORY GENERATOR'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(55),
+            ),
+          ),
+
+          const SizedBox(height: 10),
+
+          // CHARACTER CREATION ENGINE
+          FilledButton.icon(
+            onPressed: _openCharacterCreation,
+            icon: const Icon(Icons.face_retouching_natural),
+            label: const Text('OPEN CHARACTER CREATION ENGINE'),
             style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(55),
             ),
@@ -446,7 +468,6 @@ class _MafixAssetLibraryScreenState
   ];
 
   static const List<List<String>> _starterAssets = [
-    // CHARACTERS
     ['Smart Boy', 'Characters', 'Main child character. Keep face, hair and clothing consistent.'],
     ['Teacher', 'Characters', 'Recurring teacher character.'],
     ['Student / Friend', 'Characters', 'Fictional school-age supporting character.'],
@@ -469,7 +490,6 @@ class _MafixAssetLibraryScreenState
     ['Anti-Drug Officer', 'Characters', 'Fictional officer in anti-drug awareness stories.'],
     ['Financial Crime Investigator', 'Characters', 'Fictional financial-crime investigator.'],
 
-    // LOCATIONS
     ['Courtroom', 'Locations', 'Judge bench, witness stand, lawyer tables and seating.'],
     ['Law Office', 'Locations', 'Lawyer office with desk and case files.'],
     ['Police Station', 'Locations', 'Generic police reception and interview area.'],
@@ -488,7 +508,6 @@ class _MafixAssetLibraryScreenState
     ['Asphalt Road', 'Locations', 'Paved road, lane markings and sidewalks.'],
     ['Hospital', 'Locations', 'Hospital reception or ward.'],
 
-    // VEHICLES
     ['Private Car', 'Vehicles', 'Generic passenger car.'],
     ['Taxi', 'Vehicles', 'Generic city taxi.'],
     ['Bus', 'Vehicles', 'Public transport bus.'],
@@ -499,7 +518,6 @@ class _MafixAssetLibraryScreenState
     ['Military Vehicle', 'Vehicles', 'Generic military transport.'],
     ['Ambulance', 'Vehicles', 'Emergency medical vehicle.'],
 
-    // PROPS
     ['Judge Gavel', 'Props & Objects', 'Courtroom gavel and sound block.'],
     ['Court Documents', 'Props & Objects', 'Folders, case files and documents.'],
     ['Handcuffs', 'Props & Objects', 'Non-graphic police prop.'],
@@ -513,7 +531,6 @@ class _MafixAssetLibraryScreenState
     ['Generic Uniform Set', 'Props & Objects', 'Fictional uniforms without unapproved official insignia.'],
     ['Anti-Drug Awareness Props', 'Props & Objects', 'Educational posters and illustrative evidence props.'],
 
-    // INSTITUTIONS
     ['NDLEA-Inspired Fictional Unit', 'Institutions', 'Anti-drug education stories; fictional styling.'],
     ['EFCC-Inspired Fictional Unit', 'Institutions', 'Financial-crime awareness stories; fictional styling.'],
     ['Generic Police Service', 'Institutions', 'Fictional public-safety institution.'],
