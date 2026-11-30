@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme_controller.dart';
+import 'cartoon_studio_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   final VoidCallback? onPrivacyPolicy;
   final VoidCallback? onHelp;
-  const SettingsScreen({super.key, this.onPrivacyPolicy, this.onHelp});
+
+  const SettingsScreen({
+    super.key,
+    this.onPrivacyPolicy,
+    this.onHelp,
+  });
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -28,7 +34,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _loadPreferences() async {
     try {
       final preferences = await SharedPreferences.getInstance();
+
       if (!mounted) return;
+
       setState(() {
         notifications = preferences.getBool(_notificationsKey) ?? true;
         saveHistory = preferences.getBool(_saveHistoryKey) ?? true;
@@ -46,131 +54,213 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await preferences.setBool(key, value);
     } catch (_) {
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not save this setting.')),
+        const SnackBar(
+          content: Text('Could not save this setting.'),
+        ),
       );
     }
+  }
+
+  void _openCartoonStudio() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const CartoonStudioScreen(),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(
+        title: const Text('Settings'),
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(padding: const EdgeInsets.all(16), children: [
-              const _SectionTitle('APPEARANCE'),
-              Card(
-                child: ValueListenableBuilder<ThemeMode>(
-                  valueListenable: mafixThemeMode,
-                  builder: (context, themeMode, _) {
-                    final isDark = themeMode == ThemeMode.dark;
-                    return SwitchListTile(
-                      secondary: Icon(
-                        isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
-                      ),
-                      title: const Text('Dark mode'),
-                      subtitle: Text(isDark
-                          ? 'Dark appearance is enabled'
-                          : 'Light appearance is enabled'),
-                      value: isDark,
-                      onChanged: (value) async {
-                        try {
-                          await setMafixThemeMode(
-                            value ? ThemeMode.dark : ThemeMode.light,
-                          );
-                        } catch (_) {
-                          if (!mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Could not save appearance setting.'),
-                            ),
-                          );
-                        }
-                      },
-                    );
-                  },
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const _SectionTitle('APPEARANCE'),
+
+                Card(
+                  child: ValueListenableBuilder<ThemeMode>(
+                    valueListenable: mafixThemeMode,
+                    builder: (context, themeMode, _) {
+                      final isDark = themeMode == ThemeMode.dark;
+
+                      return SwitchListTile(
+                        secondary: Icon(
+                          isDark
+                              ? Icons.dark_mode_outlined
+                              : Icons.light_mode_outlined,
+                        ),
+                        title: const Text('Dark mode'),
+                        subtitle: Text(
+                          isDark
+                              ? 'Dark appearance is enabled'
+                              : 'Light appearance is enabled',
+                        ),
+                        value: isDark,
+                        onChanged: (value) async {
+                          try {
+                            await setMafixThemeMode(
+                              value ? ThemeMode.dark : ThemeMode.light,
+                            );
+                          } catch (_) {
+                            if (!mounted) return;
+
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Could not save appearance setting.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      );
+                    },
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              const _SectionTitle('PREFERENCES'),
-              Card(
-                child: Column(children: [
-                  SwitchListTile(
-                    secondary: const Icon(Icons.notifications_outlined),
-                    title: const Text('Notifications'),
-                    subtitle: const Text('Notification preference'),
-                    value: notifications,
-                    onChanged: (value) {
-                      setState(() => notifications = value);
-                      _setPreference(_notificationsKey, value);
-                    },
+
+                const SizedBox(height: 20),
+
+                const _SectionTitle('PREFERENCES'),
+
+                Card(
+                  child: Column(
+                    children: [
+                      SwitchListTile(
+                        secondary: const Icon(
+                          Icons.notifications_outlined,
+                        ),
+                        title: const Text('Notifications'),
+                        subtitle: const Text(
+                          'Notification preference',
+                        ),
+                        value: notifications,
+                        onChanged: (value) {
+                          setState(() => notifications = value);
+                          _setPreference(_notificationsKey, value);
+                        },
+                      ),
+
+                      const Divider(height: 1),
+
+                      SwitchListTile(
+                        secondary: const Icon(
+                          Icons.history_rounded,
+                        ),
+                        title: const Text('Save chat history'),
+                        subtitle: const Text(
+                          'Save conversations on this device',
+                        ),
+                        value: saveHistory,
+                        onChanged: (value) {
+                          setState(() => saveHistory = value);
+                          _setPreference(_saveHistoryKey, value);
+                        },
+                      ),
+                    ],
                   ),
-                  const Divider(height: 1),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.history_rounded),
-                    title: const Text('Save chat history'),
-                    subtitle: const Text('Save conversations on this device'),
-                    value: saveHistory,
-                    onChanged: (value) {
-                      setState(() => saveHistory = value);
-                      _setPreference(_saveHistoryKey, value);
-                    },
+                ),
+
+                const SizedBox(height: 20),
+
+                // NEW: AI CREATION STUDIO
+                const _SectionTitle('AI CREATION STUDIO'),
+
+                Card(
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    leading: Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .primary
+                            .withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: Icon(
+                        Icons.movie_creation_outlined,
+                        color: Theme.of(context).colorScheme.primary,
+                        size: 26,
+                      ),
+                    ),
+                    title: const Text(
+                      'Cartoon Studio',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Create SMART BOY & THE TEACHER episodes',
+                    ),
+                    trailing: const Icon(
+                      Icons.chevron_right,
+                    ),
+                    onTap: _openCartoonStudio,
                   ),
-                ]),
-              ),
-              const SizedBox(height: 20),
-              const _SectionTitle('SUPPORT & LEGAL'),
-              Card(
-                child: Column(children: [
-                  ListTile(
-                    leading: const Icon(Icons.help_outline),
-                    title: const Text('Help and support'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: widget.onHelp,
+                ),
+
+                const SizedBox(height: 20),
+
+                const _SectionTitle('SUPPORT & LEGAL'),
+
+                Card(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.help_outline),
+                        title: const Text('Help and support'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: widget.onHelp,
+                      ),
+
+                      const Divider(height: 1),
+
+                      ListTile(
+                        leading: const Icon(
+                          Icons.privacy_tip_outlined,
+                        ),
+                        title: const Text('Privacy policy'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: widget.onPrivacyPolicy,
+                      ),
+
+                      const Divider(height: 1),
+
+                      const ListTile(
+                        leading: Icon(Icons.info_outline),
+                        title: Text('About Mafix AI'),
+                        subtitle: Text('AI assistant'),
+                      ),
+                    ],
                   ),
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.privacy_tip_outlined),
-                    title: const Text('Privacy policy'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: widget.onPrivacyPolicy,
+                ),
+
+                const SizedBox(height: 14),
+
+                Text(
+                  'Notification delivery and chat-history deletion controls '
+                  'still need to be connected to their respective services.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.grey.shade600,
+                    fontSize: 12,
                   ),
-                  const Divider(height: 1),
-                  const ListTile(
-                    leading: Icon(Icons.info_outline),
-                    title: Text('About Mafix AI'),
-                    subtitle: Text('AI assistant'),
-                  ),
-                ]),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Notification delivery and chat-history deletion controls '
-                'still need to be connected to their respective services.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-              ),
-            ]),
+                ),
+              ],
+            ),
     );
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  final String text;
-  const _SectionTitle(this.text);
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(left: 4, bottom: 8),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: 12,
-            letterSpacing: 1.1,
-            fontWeight: FontWeight.bold,
-            color: Colors.grey.shade600,
-          ),
-        ),
-      );
-}
+class _SectionTitle extends
