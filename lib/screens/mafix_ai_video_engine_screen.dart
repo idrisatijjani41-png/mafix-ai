@@ -1,21 +1,8 @@
-import 'package:flutter/material.dart';
+import 'dart:convert';
 
-/// MAFIX AI VIDEO ENGINE
-///
-/// Separate feature module for our own reusable cartoon production engine.
-/// This foundation does not modify existing MAFIX AI screens or backend.
-///
-/// Planned modules:
-/// 1. Character Engine
-/// 2. Animation Engine
-/// 3. Voice & Lip-Sync Engine
-/// 4. Subtitle Engine
-/// 5. Video Renderer
-/// 6. Production Pipeline
-///
-/// NOTE:
-/// This is the first UI foundation. Actual 3D rendering, audio processing,
-/// cloud jobs and MP4 export will be implemented in later stages.
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 class MafixAiVideoEngineScreen extends StatefulWidget {
   const MafixAiVideoEngineScreen({super.key});
 
@@ -34,9 +21,9 @@ class _MafixAiVideoEngineScreenState
       subtitle: 'Reusable characters and identity profiles',
       icon: Icons.face_retouching_natural,
       details: [
-        'Create and manage reusable 3D character assets.',
-        'Keep face, body proportions, hair and clothing consistent.',
-        'Store character rigs, expressions and reference assets.',
+        'Create reusable cartoon characters.',
+        'Keep faces, hair, body proportions and clothing consistent.',
+        'Support multiple characters in one episode.',
       ],
     ),
     _EngineModule(
@@ -44,9 +31,9 @@ class _MafixAiVideoEngineScreenState
       subtitle: 'Movement, expressions and scene direction',
       icon: Icons.motion_photos_on,
       details: [
-        'Reusable actions such as walking, sitting and pointing.',
-        'Facial expressions such as happy, confused and surprised.',
-        'Scene timelines, camera positions and character blocking.',
+        'Walking, running, sitting and talking animations.',
+        'Facial expressions and body movement.',
+        'Camera positions and scene direction.',
       ],
     ),
     _EngineModule(
@@ -54,9 +41,9 @@ class _MafixAiVideoEngineScreenState
       subtitle: 'Dialogue, audio tracks and mouth movement',
       icon: Icons.record_voice_over,
       details: [
-        'Reusable voice profiles for recurring characters.',
-        'Dialogue timing and audio track management.',
-        'Synchronize mouth movement to spoken audio.',
+        'Reusable character voice profiles.',
+        'Dialogue and audio track management.',
+        'Synchronize mouth movement with speech.',
       ],
     ),
     _EngineModule(
@@ -64,9 +51,9 @@ class _MafixAiVideoEngineScreenState
       subtitle: 'Timed subtitles and language settings',
       icon: Icons.subtitles,
       details: [
-        'Create subtitle tracks from episode dialogue.',
-        'Time each subtitle to the spoken audio.',
-        'Support English first, with additional languages later.',
+        'Create subtitles from episode dialogue.',
+        'Synchronize subtitles with voices.',
+        'Support English and additional languages.',
       ],
     ),
     _EngineModule(
@@ -74,9 +61,9 @@ class _MafixAiVideoEngineScreenState
       subtitle: 'Assemble scenes and export MP4 videos',
       icon: Icons.video_settings,
       details: [
-        'Combine rendered scenes, voices, music and subtitles.',
-        'Export videos in social-media formats such as 16:9 and 9:16.',
-        'Use a separate rendering worker for actual 3D processing.',
+        'Combine scenes, voices, music and subtitles.',
+        'Export social-media video formats.',
+        'Connect a rendering worker for actual video processing.',
       ],
     ),
     _EngineModule(
@@ -84,9 +71,9 @@ class _MafixAiVideoEngineScreenState
       subtitle: 'Turn episode plans into production jobs',
       icon: Icons.account_tree_outlined,
       details: [
-        'Receive episode scripts and scene instructions from Cartoon Studio.',
-        'Track each production stage and report failures.',
-        'Queue jobs for cloud processing when a suitable worker is connected.',
+        'Receive episode scripts from Cartoon Studio.',
+        'Track production stages.',
+        'Prepare jobs for video rendering.',
       ],
     ),
   ];
@@ -112,8 +99,6 @@ class _MafixAiVideoEngineScreenState
                   theme.colorScheme.primary,
                   theme.colorScheme.primary.withOpacity(0.72),
                 ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
               ),
             ),
             child: const Column(
@@ -135,9 +120,8 @@ class _MafixAiVideoEngineScreenState
                 ),
                 SizedBox(height: 8),
                 Text(
-                  'A reusable production system inside MAFIX AI. '
-                  'Build characters, direct animation, manage voices '
-                  'and subtitles, then render finished videos.',
+                  'Build reusable characters, locations, vehicles, '
+                  'animations, voices and complete cartoon episodes.',
                   style: TextStyle(
                     color: Colors.white,
                     height: 1.45,
@@ -147,7 +131,7 @@ class _MafixAiVideoEngineScreenState
             ),
           ),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
 
           Card(
             child: Padding(
@@ -162,15 +146,11 @@ class _MafixAiVideoEngineScreenState
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
-                      'Development status: foundation only. '
-                      'No video is rendered yet. We will connect each '
-                      'module in stages. The goal is to avoid per-video '
-                      'AI generation API fees; cloud computing and '
-                      'storage may still have limits or costs.',
-                      style: TextStyle(
-                        height: 1.45,
-                        fontSize: 12,
-                      ),
+                      'Development status: foundation stage. '
+                      'The library stores reusable asset profiles. '
+                      'Actual 3D generation and video rendering '
+                      'will be connected in later stages.',
+                      style: TextStyle(height: 1.45, fontSize: 12),
                     ),
                   ),
                 ],
@@ -178,7 +158,25 @@ class _MafixAiVideoEngineScreenState
             ),
           ),
 
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
+
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const MafixAssetLibraryScreen(),
+                ),
+              );
+            },
+            icon: const Icon(Icons.collections_bookmark_outlined),
+            label: const Text('OPEN CHARACTER & ASSET LIBRARY'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(55),
+            ),
+          ),
+
+          const SizedBox(height: 22),
 
           Text(
             'ENGINE MODULES',
@@ -195,9 +193,7 @@ class _MafixAiVideoEngineScreenState
               module: _modules[i],
               selected: i == _selectedIndex,
               onTap: () {
-                setState(() {
-                  _selectedIndex = i;
-                });
+                setState(() => _selectedIndex = i);
               },
             ),
 
@@ -215,32 +211,12 @@ class _MafixAiVideoEngineScreenState
             ),
           ),
 
-          const SizedBox(height: 8),
-
-          const _BuildStep(
-            number: '1',
-            title: 'Character asset foundation',
-          ),
-          const _BuildStep(
-            number: '2',
-            title: 'Reusable rigs and animations',
-          ),
-          const _BuildStep(
-            number: '3',
-            title: 'Voice, dialogue and lip-sync',
-          ),
-          const _BuildStep(
-            number: '4',
-            title: 'Subtitle timing and composition',
-          ),
-          const _BuildStep(
-            number: '5',
-            title: 'Rendering worker and MP4 export',
-          ),
-          const _BuildStep(
-            number: '6',
-            title: 'Connect Cartoon Studio production jobs',
-          ),
+          const _BuildStep(number: '1', title: 'Character and asset library'),
+          const _BuildStep(number: '2', title: 'Reusable animations'),
+          const _BuildStep(number: '3', title: 'Voice and lip-sync'),
+          const _BuildStep(number: '4', title: 'Subtitle engine'),
+          const _BuildStep(number: '5', title: 'Video rendering and MP4 export'),
+          const _BuildStep(number: '6', title: 'Connect Cartoon Studio'),
         ],
       ),
     );
@@ -278,19 +254,13 @@ class _ModuleTile extends StatelessWidget {
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      color: selected
-          ? theme.colorScheme.secondaryContainer
-          : null,
+      color: selected ? theme.colorScheme.secondaryContainer : null,
       child: ListTile(
         onTap: onTap,
-        leading: CircleAvatar(
-          child: Icon(module.icon),
-        ),
+        leading: CircleAvatar(child: Icon(module.icon)),
         title: Text(
           module.title,
-          style: const TextStyle(
-            fontWeight: FontWeight.w600,
-          ),
+          style: const TextStyle(fontWeight: FontWeight.w600),
         ),
         subtitle: Text(module.subtitle),
         trailing: const Chip(
@@ -305,9 +275,7 @@ class _ModuleTile extends StatelessWidget {
 class _ModuleDetails extends StatelessWidget {
   final _EngineModule module;
 
-  const _ModuleDetails({
-    required this.module,
-  });
+  const _ModuleDetails({required this.module});
 
   @override
   Widget build(BuildContext context) {
@@ -319,10 +287,7 @@ class _ModuleDetails extends StatelessWidget {
           children: [
             Text(
               module.title,
-              style: Theme.of(context)
-                  .textTheme
-                  .titleMedium
-                  ?.copyWith(
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
             ),
@@ -333,10 +298,7 @@ class _ModuleDetails extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
-                      Icons.check_circle_outline,
-                      size: 18,
-                    ),
+                    const Icon(Icons.check_circle_outline, size: 18),
                     const SizedBox(width: 9),
                     Expanded(
                       child: Text(
@@ -373,6 +335,540 @@ class _BuildStep extends StatelessWidget {
         child: Text(number),
       ),
       title: Text(title),
+    );
+  }
+}
+
+// ============================================================
+// MAFIX AI CHARACTER & ASSET LIBRARY
+// ============================================================
+
+class MafixAssetLibraryScreen extends StatefulWidget {
+  const MafixAssetLibraryScreen({super.key});
+
+  @override
+  State<MafixAssetLibraryScreen> createState() =>
+      _MafixAssetLibraryScreenState();
+}
+
+class _MafixAssetLibraryScreenState
+    extends State<MafixAssetLibraryScreen> {
+  static const String _storageKey =
+      'mafix_video_engine_asset_library_v1';
+
+  static const List<String> _categories = [
+    'All',
+    'Characters',
+    'Locations',
+    'Vehicles',
+    'Props & Objects',
+    'Institutions',
+  ];
+
+  static const List<List<String>> _starterAssets = [
+    // CHARACTERS
+    ['Smart Boy', 'Characters', 'Main child character. Keep face, hair and clothing consistent.'],
+    ['Teacher', 'Characters', 'Recurring teacher character.'],
+    ['Student / Friend', 'Characters', 'Fictional school-age supporting character.'],
+    ['Parent / Guardian', 'Characters', 'Fictional family character.'],
+    ['Shopkeeper', 'Characters', 'Fictional shop owner or market seller.'],
+    ['Doctor / Nurse', 'Characters', 'Fictional healthcare professional.'],
+    ['Lawyer', 'Characters', 'Fictional legal professional.'],
+    ['Judge', 'Characters', 'Fictional judge with consistent courtroom clothing.'],
+    ['Defendant / Accused', 'Characters', 'Fictional person facing a court case.'],
+    ['Witness', 'Characters', 'Fictional courtroom witness.'],
+    ['Thief / Suspect', 'Characters', 'Fictional crime-story character.'],
+    ['Police Officer', 'Characters', 'Fictional police character.'],
+    ['Police Investigator', 'Characters', 'Fictional investigator.'],
+    ['Soldier', 'Characters', 'Fictional military character.'],
+    ['Prison Officer', 'Characters', 'Fictional correctional officer.'],
+    ['Fictional Politician', 'Characters', 'Invented political character.'],
+    ['Fictional Governor', 'Characters', 'Invented governor for civic stories.'],
+    ['Fictional Minister', 'Characters', 'Invented government minister.'],
+    ['Fictional Legislator', 'Characters', 'Invented assembly member.'],
+    ['Anti-Drug Officer', 'Characters', 'Fictional officer in anti-drug awareness stories.'],
+    ['Financial Crime Investigator', 'Characters', 'Fictional financial-crime investigator.'],
+
+    // LOCATIONS
+    ['Courtroom', 'Locations', 'Judge bench, witness stand, lawyer tables and seating.'],
+    ['Law Office', 'Locations', 'Lawyer office with desk and case files.'],
+    ['Police Station', 'Locations', 'Generic police reception and interview area.'],
+    ['Investigation Room', 'Locations', 'Evidence board, desk and interview setting.'],
+    ['Prison', 'Locations', 'Fictional correctional facility.'],
+    ['Military Barracks', 'Locations', 'Generic military base.'],
+    ['Anti-Drug Agency Office', 'Locations', 'Fictional agency office.'],
+    ['Financial Investigation Office', 'Locations', 'Fictional investigation office.'],
+    ['Government Office', 'Locations', 'Generic public-service office.'],
+    ['Assembly / Parliament Hall', 'Locations', 'Legislative chamber.'],
+    ['Political Rally Ground', 'Locations', 'Public rally stage and crowd.'],
+    ['School', 'Locations', 'Classroom, corridor and playground.'],
+    ['Shop / Supermarket', 'Locations', 'Shop or supermarket interior.'],
+    ['Market', 'Locations', 'Community market with stalls.'],
+    ['Residential Street', 'Locations', 'Neighbourhood street with houses.'],
+    ['Asphalt Road', 'Locations', 'Paved road, lane markings and sidewalks.'],
+    ['Hospital', 'Locations', 'Hospital reception or ward.'],
+
+    // VEHICLES
+    ['Private Car', 'Vehicles', 'Generic passenger car.'],
+    ['Taxi', 'Vehicles', 'Generic city taxi.'],
+    ['Bus', 'Vehicles', 'Public transport bus.'],
+    ['Motorcycle', 'Vehicles', 'Generic motorcycle.'],
+    ['Bicycle', 'Vehicles', 'Generic bicycle.'],
+    ['Delivery Van', 'Vehicles', 'Generic delivery van.'],
+    ['Police Vehicle', 'Vehicles', 'Fictional police vehicle.'],
+    ['Military Vehicle', 'Vehicles', 'Generic military transport.'],
+    ['Ambulance', 'Vehicles', 'Emergency medical vehicle.'],
+
+    // PROPS
+    ['Judge Gavel', 'Props & Objects', 'Courtroom gavel and sound block.'],
+    ['Court Documents', 'Props & Objects', 'Folders, case files and documents.'],
+    ['Handcuffs', 'Props & Objects', 'Non-graphic police prop.'],
+    ['Evidence Box', 'Props & Objects', 'Sealed evidence container.'],
+    ['Desk & Office Chair', 'Props & Objects', 'Reusable office furniture.'],
+    ['Shop Counter', 'Props & Objects', 'Retail counter and shelves.'],
+    ['Microphone & Podium', 'Props & Objects', 'Public speech and rally props.'],
+    ['School Desk & Chair', 'Props & Objects', 'Classroom furniture.'],
+    ['Traffic Sign', 'Props & Objects', 'Road safety sign.'],
+    ['Trees & Street Lights', 'Props & Objects', 'Reusable outdoor props.'],
+    ['Generic Uniform Set', 'Props & Objects', 'Fictional uniforms without unapproved official insignia.'],
+    ['Anti-Drug Awareness Props', 'Props & Objects', 'Educational posters and illustrative evidence props.'],
+
+    // INSTITUTIONS
+    ['NDLEA-Inspired Fictional Unit', 'Institutions', 'Anti-drug education stories; fictional styling.'],
+    ['EFCC-Inspired Fictional Unit', 'Institutions', 'Financial-crime awareness stories; fictional styling.'],
+    ['Generic Police Service', 'Institutions', 'Fictional public-safety institution.'],
+    ['Generic Armed Forces', 'Institutions', 'Fictional military institution.'],
+    ['Generic Court System', 'Institutions', 'Fictional legal institution.'],
+    ['Fictional Government', 'Institutions', 'Invented public administration setting.'],
+  ];
+
+  List<_LibraryAsset> _assets = [];
+  String _category = 'All';
+  String _search = '';
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAssets();
+  }
+
+  Future<void> _loadAssets() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_storageKey);
+
+    if (saved == null || saved.isEmpty) {
+      _assets = _starterAssets.map((row) {
+        return _LibraryAsset(
+          id: '${row[1]}_${row[0]}'
+              .toLowerCase()
+              .replaceAll(RegExp(r'[^a-z0-9]+'), '_'),
+          name: row[0],
+          category: row[1],
+          description: row[2],
+          prompt: '',
+        );
+      }).toList();
+
+      await _saveAssets();
+    } else {
+      try {
+        final decoded = jsonDecode(saved);
+        if (decoded is List) {
+          _assets = decoded
+              .whereType<Map>()
+              .map(
+                (item) => _LibraryAsset.fromMap(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList();
+        }
+      } catch (_) {
+        _assets = [];
+      }
+    }
+
+    if (mounted) {
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _saveAssets() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    await prefs.setString(
+      _storageKey,
+      jsonEncode(_assets.map((item) => item.toMap()).toList()),
+    );
+  }
+
+  List<_LibraryAsset> get _filteredAssets {
+    return _assets.where((item) {
+      final categoryMatches =
+          _category == 'All' || item.category == _category;
+
+      final query = _search.trim().toLowerCase();
+
+      final searchMatches = query.isEmpty ||
+          item.name.toLowerCase().contains(query) ||
+          item.description.toLowerCase().contains(query) ||
+          item.category.toLowerCase().contains(query);
+
+      return categoryMatches && searchMatches;
+    }).toList();
+  }
+
+  Future<void> _addAsset() async {
+    final result = await showDialog<_LibraryAsset>(
+      context: context,
+      builder: (_) => const _AddLibraryAssetDialog(),
+    );
+
+    if (result == null || !mounted) return;
+
+    final duplicate = _assets.any(
+      (item) =>
+          item.name.toLowerCase() == result.name.toLowerCase() &&
+          item.category == result.category,
+    );
+
+    if (duplicate) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This item already exists in this category.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _assets.insert(0, result));
+    await _saveAssets();
+  }
+
+  Future<void> _removeAsset(_LibraryAsset asset) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove asset?'),
+        content: Text('Remove "${asset.name}" from your library?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _assets.removeWhere((item) => item.id == asset.id);
+    });
+
+    await _saveAssets();
+  }
+
+  IconData _categoryIcon(String category) {
+    switch (category) {
+      case 'Characters':
+        return Icons.face_retouching_natural;
+      case 'Locations':
+        return Icons.location_city_outlined;
+      case 'Vehicles':
+        return Icons.directions_car_outlined;
+      case 'Institutions':
+        return Icons.account_balance_outlined;
+      default:
+        return Icons.category_outlined;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = _filteredAssets;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('CHARACTER & ASSET LIBRARY'),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _addAsset,
+        icon: const Icon(Icons.add),
+        label: const Text('Add asset'),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
+              children: [
+                Card(
+                  color: Theme.of(context).colorScheme.primaryContainer,
+                  child: const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text(
+                      'One reusable library for every cartoon series. '
+                      'Add characters, courts, roads, shops, vehicles, '
+                      'props and institutions. You can create as many '
+                      'characters as each story requires. '
+                      'Your library is saved on this device.',
+                      style: TextStyle(height: 1.45),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                TextField(
+                  onChanged: (value) {
+                    setState(() => _search = value);
+                  },
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Search characters, places, vehicles...',
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                SizedBox(
+                  height: 42,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      for (final category in _categories)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 7),
+                          child: ChoiceChip(
+                            label: Text(category),
+                            selected: _category == category,
+                            onSelected: (_) {
+                              setState(() => _category = category);
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 8),
+
+                Text(
+                  '${visible.length} items • ${_assets.length} saved',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+
+                const SizedBox(height: 8),
+
+                if (visible.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(
+                      child: Text('No matching assets. Use + to add one.'),
+                    ),
+                  ),
+
+                for (final asset in visible)
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        child: Icon(_categoryIcon(asset.category)),
+                      ),
+                      title: Text(asset.name),
+                      subtitle: Text(
+                        '${asset.category} • ${asset.description}',
+                      ),
+                      isThreeLine: true,
+                      trailing: IconButton(
+                        tooltip: 'Remove',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => _removeAsset(asset),
+                      ),
+                    ),
+                  ),
+
+                const SizedBox(height: 12),
+
+                const Text(
+                  'Note: These are reusable asset profiles and descriptions. '
+                  'Actual 3D models and rendered images will be connected '
+                  'in a later development stage.',
+                  style: TextStyle(fontSize: 12, height: 1.45),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+class _LibraryAsset {
+  final String id;
+  final String name;
+  final String category;
+  final String description;
+  final String prompt;
+
+  const _LibraryAsset({
+    required this.id,
+    required this.name,
+    required this.category,
+    required this.description,
+    required this.prompt,
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'name': name,
+      'category': category,
+      'description': description,
+      'prompt': prompt,
+    };
+  }
+
+  factory _LibraryAsset.fromMap(Map<String, dynamic> map) {
+    return _LibraryAsset(
+      id: map['id']?.toString() ?? '',
+      name: map['name']?.toString() ?? 'Untitled',
+      category: map['category']?.toString() ?? 'Props & Objects',
+      description: map['description']?.toString() ?? '',
+      prompt: map['prompt']?.toString() ?? '',
+    );
+  }
+}
+
+class _AddLibraryAssetDialog extends StatefulWidget {
+  const _AddLibraryAssetDialog({super.key});
+
+  @override
+  State<_AddLibraryAssetDialog> createState() =>
+      _AddLibraryAssetDialogState();
+}
+
+class _AddLibraryAssetDialogState
+    extends State<_AddLibraryAssetDialog> {
+  final _formKey = GlobalKey<FormState>();
+
+  final _name = TextEditingController();
+  final _description = TextEditingController();
+  final _prompt = TextEditingController();
+
+  String _category = 'Characters';
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _description.dispose();
+    _prompt.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add reusable asset'),
+      content: SizedBox(
+        width: 420,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: _name,
+                  decoration: const InputDecoration(
+                    labelText: 'Name',
+                  ),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Enter a name.';
+                    }
+                    return null;
+                  },
+                ),
+
+                const SizedBox(height: 12),
+
+                DropdownButtonFormField<String>(
+                  value: _category,
+                  decoration: const InputDecoration(
+                    labelText: 'Category',
+                  ),
+                  items: const [
+                    'Characters',
+                    'Locations',
+                    'Vehicles',
+                    'Props & Objects',
+                    'Institutions',
+                  ].map((value) {
+                    return DropdownMenuItem(
+                      value: value,
+                      child: Text(value),
+                    );
+                  }).toList(),
+                  onChanged: (value) {
+                    setState(() {
+                      _category = value ?? 'Characters';
+                    });
+                  },
+                ),
+
+                const SizedBox(height: 12),
+
+                TextFormField(
+                  controller: _description,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Description / identity details',
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                TextFormField(
+                  controller: _prompt,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Visual prompt (optional)',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
+
+            Navigator.pop(
+              context,
+              _LibraryAsset(
+                id: DateTime.now().microsecondsSinceEpoch.toString(),
+                name: _name.text.trim(),
+                category: _category,
+                description: _description.text.trim(),
+                prompt: _prompt.text.trim(),
+              ),
+            );
+          },
+          child: const Text('SAVE ASSET'),
+        ),
+      ],
     );
   }
 }
