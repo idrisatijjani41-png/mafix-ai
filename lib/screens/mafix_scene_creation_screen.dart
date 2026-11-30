@@ -101,7 +101,7 @@ await prefs.setString(
 }
 
 String get _locationName {
-if (_selectedLocation == 'custom') {
+if (_selectedLocation == '__custom__') {
 return _customLocation.text.trim();
 }
 
