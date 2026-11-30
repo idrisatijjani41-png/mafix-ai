@@ -8,6 +8,7 @@ import 'mafix_character_creation_screen.dart';
 import 'mafix_scene_creation_screen.dart';
 import 'mafix_episode_production_manager_screen.dart';
 import 'mafix_audio_to_cartoon_screen.dart';
+import 'mafix_complete_video_production_screen.dart';
 
 class MafixAiVideoEngineScreen extends StatefulWidget {
   const MafixAiVideoEngineScreen({super.key});
@@ -134,6 +135,15 @@ class _MafixAiVideoEngineScreenState
       context,
       MaterialPageRoute(
         builder: (_) => const MafixAudioToCartoonScreen(),
+      ),
+    );
+  }
+
+  void _openCompleteVideoProduction() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const MafixCompleteVideoProductionScreen(),
       ),
     );
   }
@@ -283,6 +293,17 @@ class _MafixAiVideoEngineScreenState
             onPressed: _openAudioToCartoon,
             icon: const Icon(Icons.graphic_eq),
             label: const Text('OPEN AUDIO-TO-CARTOON VIDEO ENGINE'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(55),
+            ),
+          ),
+
+          const SizedBox(height: 10),
+
+          FilledButton.icon(
+            onPressed: _openCompleteVideoProduction,
+            icon: const Icon(Icons.video_settings),
+            label: const Text('OPEN COMPLETE VIDEO PRODUCTION'),
             style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(55),
             ),
@@ -544,7 +565,6 @@ class _MafixAssetLibraryScreenState
     ['Fictional Legislator', 'Characters', 'Invented assembly member.'],
     ['Anti-Drug Officer', 'Characters', 'Fictional officer in anti-drug awareness stories.'],
     ['Financial Crime Investigator', 'Characters', 'Fictional financial-crime investigator.'],
-
     ['Courtroom', 'Locations', 'Judge bench, witness stand, lawyer tables and seating.'],
     ['Law Office', 'Locations', 'Lawyer office with desk and case files.'],
     ['Police Station', 'Locations', 'Generic police reception and interview area.'],
@@ -562,7 +582,6 @@ class _MafixAssetLibraryScreenState
     ['Residential Street', 'Locations', 'Neighbourhood street with houses.'],
     ['Asphalt Road', 'Locations', 'Paved road, lane markings and sidewalks.'],
     ['Hospital', 'Locations', 'Hospital reception or ward.'],
-
     ['Private Car', 'Vehicles', 'Generic passenger car.'],
     ['Taxi', 'Vehicles', 'Generic city taxi.'],
     ['Bus', 'Vehicles', 'Public transport bus.'],
@@ -572,7 +591,6 @@ class _MafixAssetLibraryScreenState
     ['Police Vehicle', 'Vehicles', 'Fictional police vehicle.'],
     ['Military Vehicle', 'Vehicles', 'Generic military transport.'],
     ['Ambulance', 'Vehicles', 'Emergency medical vehicle.'],
-
     ['Judge Gavel', 'Props & Objects', 'Courtroom gavel and sound block.'],
     ['Court Documents', 'Props & Objects', 'Folders, case files and documents.'],
     ['Handcuffs', 'Props & Objects', 'Non-graphic police prop.'],
@@ -585,7 +603,6 @@ class _MafixAssetLibraryScreenState
     ['Trees & Street Lights', 'Props & Objects', 'Reusable outdoor props.'],
     ['Generic Uniform Set', 'Props & Objects', 'Fictional uniforms without unapproved official insignia.'],
     ['Anti-Drug Awareness Props', 'Props & Objects', 'Educational posters and illustrative evidence props.'],
-
     ['NDLEA-Inspired Fictional Unit', 'Institutions', 'Anti-drug education stories; fictional styling.'],
     ['EFCC-Inspired Fictional Unit', 'Institutions', 'Financial-crime awareness stories; fictional styling.'],
     ['Generic Police Service', 'Institutions', 'Fictional public-safety institution.'],
@@ -780,9 +797,7 @@ class _MafixAssetLibraryScreenState
                     ),
                   ),
                 ),
-
                 const SizedBox(height: 12),
-
                 TextField(
                   onChanged: (value) {
                     setState(() => _search = value);
@@ -793,9 +808,7 @@ class _MafixAssetLibraryScreenState
                         'Search characters, places, vehicles...',
                   ),
                 ),
-
                 const SizedBox(height: 12),
-
                 SizedBox(
                   height: 42,
                   child: ListView(
@@ -815,16 +828,12 @@ class _MafixAssetLibraryScreenState
                     ],
                   ),
                 ),
-
                 const SizedBox(height: 8),
-
                 Text(
                   '${visible.length} items • ${_assets.length} saved',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
-
                 const SizedBox(height: 8),
-
                 if (visible.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(24),
@@ -834,7 +843,6 @@ class _MafixAssetLibraryScreenState
                       ),
                     ),
                   ),
-
                 for (final asset in visible)
                   Card(
                     margin: const EdgeInsets.only(bottom: 8),
@@ -854,9 +862,7 @@ class _MafixAssetLibraryScreenState
                       ),
                     ),
                   ),
-
                 const SizedBox(height: 12),
-
                 const Text(
                   'Note: These are reusable asset profiles and descriptions. '
                   'Actual 3D models and rendered images will be connected '
@@ -958,9 +964,7 @@ class _AddLibraryAssetDialogState
                     return null;
                   },
                 ),
-
                 const SizedBox(height: 12),
-
                 DropdownButtonFormField<String>(
                   value: _category,
                   decoration: const InputDecoration(
@@ -984,9 +988,7 @@ class _AddLibraryAssetDialogState
                     });
                   },
                 ),
-
                 const SizedBox(height: 12),
-
                 TextFormField(
                   controller: _description,
                   minLines: 2,
@@ -995,9 +997,7 @@ class _AddLibraryAssetDialogState
                     labelText: 'Description / identity details',
                   ),
                 ),
-
                 const SizedBox(height: 12),
-
                 TextFormField(
                   controller: _prompt,
                   minLines: 2,
