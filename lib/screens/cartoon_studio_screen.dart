@@ -152,10 +152,10 @@ final prefs = await SharedPreferences.getInstance();
 }
 
 Future<void> _editCharacter(_CharacterProfile character) async {
-final updated = await Navigator.push<CharacterProfile>(
+final updated = await Navigator.push<_CharacterProfile>(
 context,
 MaterialPageRoute(
-builder: () => _CharacterEditorScreen(
+builder: (context) => _CharacterEditorScreen(
 character: character,
 ),
 ),
