@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'mafix_automatic_story_generator_screen.dart';
 import 'mafix_scene_creation_screen.dart';
 
 class MafixAiVideoEngineScreen extends StatefulWidget {
@@ -80,6 +81,33 @@ class _MafixAiVideoEngineScreenState
     ),
   ];
 
+  void _openStoryGenerator() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const MafixAutomaticStoryGeneratorScreen(),
+      ),
+    );
+  }
+
+  void _openSceneCreation() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const MafixSceneCreationScreen(),
+      ),
+    );
+  }
+
+  void _openAssetLibrary() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const MafixAssetLibraryScreen(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -150,8 +178,9 @@ class _MafixAiVideoEngineScreenState
                     child: Text(
                       'Development status: foundation stage. '
                       'The library stores reusable asset profiles. '
-                      'Actual 3D generation and video rendering '
-                      'will be connected in later stages.',
+                      'Story requests and scene plans are stored locally. '
+                      'Actual AI generation and video rendering '
+                      'still need backend integration.',
                       style: TextStyle(height: 1.45, fontSize: 12),
                     ),
                   ),
@@ -162,16 +191,21 @@ class _MafixAiVideoEngineScreenState
 
           const SizedBox(height: 16),
 
-          // CHARACTER AND ASSET LIBRARY BUTTON
+          // AUTOMATIC STORY GENERATOR
           FilledButton.icon(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const MafixAssetLibraryScreen(),
-                ),
-              );
-            },
+            onPressed: _openStoryGenerator,
+            icon: const Icon(Icons.auto_awesome),
+            label: const Text('OPEN AUTOMATIC STORY GENERATOR'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(55),
+            ),
+          ),
+
+          const SizedBox(height: 10),
+
+          // CHARACTER AND ASSET LIBRARY
+          FilledButton.icon(
+            onPressed: _openAssetLibrary,
             icon: const Icon(Icons.collections_bookmark_outlined),
             label: const Text('OPEN CHARACTER & ASSET LIBRARY'),
             style: FilledButton.styleFrom(
@@ -181,16 +215,9 @@ class _MafixAiVideoEngineScreenState
 
           const SizedBox(height: 10),
 
-          // SCENE CREATION ENGINE BUTTON
+          // SCENE CREATION ENGINE
           FilledButton.icon(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const MafixSceneCreationScreen(),
-                ),
-              );
-            },
+            onPressed: _openSceneCreation,
             icon: const Icon(Icons.movie_filter_outlined),
             label: const Text('OPEN SCENE CREATION ENGINE'),
             style: FilledButton.styleFrom(
@@ -239,26 +266,30 @@ class _MafixAiVideoEngineScreenState
           ),
           const _BuildStep(
             number: '2',
-            title: 'Scene creation engine',
+            title: 'Automatic story generator',
           ),
           const _BuildStep(
             number: '3',
-            title: 'Reusable animations',
+            title: 'Scene creation engine',
           ),
           const _BuildStep(
             number: '4',
-            title: 'Voice and lip-sync',
+            title: 'Reusable animations',
           ),
           const _BuildStep(
             number: '5',
-            title: 'Subtitle engine',
+            title: 'Voice and lip-sync',
           ),
           const _BuildStep(
             number: '6',
-            title: 'Video rendering and MP4 export',
+            title: 'Subtitle engine',
           ),
           const _BuildStep(
             number: '7',
+            title: 'Video rendering and MP4 export',
+          ),
+          const _BuildStep(
+            number: '8',
             title: 'Connect Cartoon Studio',
           ),
         ],
