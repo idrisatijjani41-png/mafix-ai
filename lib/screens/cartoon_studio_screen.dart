@@ -537,12 +537,15 @@ class _ProjectDashboardScreenState
   }
 
   void _openVideoEngine() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => const MafixAiVideoEngineScreen(),
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => MafixAiVideoEngineScreen(
+        projectName: '${_project.name} — MAFIX AI',
+        initialPrompt: _project.weeklyPrompt,
       ),
-    );
+    ),
+  );
   }
 
   @override
