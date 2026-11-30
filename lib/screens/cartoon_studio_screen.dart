@@ -138,7 +138,10 @@ class _CartoonStudioScreenState extends State<CartoonStudioScreen> {
     final result = await Navigator.push<_CartoonProject>(
       context,
       MaterialPageRoute(
-        builder: (_) => _ProjectEditorScreen(project: project),
+        builder: (_) => _ProjectEditorScreen(
+  project: project,
+  characters: project.characters,
+),
       ),
     );
     if (result == null || !mounted) return;
@@ -470,7 +473,12 @@ class _ProjectDashboardScreenState extends State<_ProjectDashboardScreen> {
             onPressed: () async {
               final updated = await Navigator.push<_CartoonProject>(
                 context,
-                MaterialPageRoute(builder: (_) => _ProjectEditorScreen(project: _project)),
+                MaterialPageRoute(
+  builder: (_) => _ProjectEditorScreen(
+    project: _project,
+    characters: _project.characters,
+  ),
+),
               );
               if (updated == null || !mounted) return;
               setState(() => _project = updated);
