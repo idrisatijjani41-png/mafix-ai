@@ -16,6 +16,9 @@ class _MafixAutomaticStoryGeneratorScreenState
   static const String _storageKey =
       'mafix_automatic_story_jobs_v1';
 
+  static const String _characterStorageKey =
+      'mafix_created_characters_v1';
+
   final _formKey = GlobalKey<FormState>();
   final _promptController = TextEditingController();
   final _titleController = TextEditingController();
@@ -26,13 +29,16 @@ class _MafixAutomaticStoryGeneratorScreenState
   String _duration = '1–2 minutes';
 
   List<Map<String, dynamic>> _jobs = [];
+  List<Map<String, dynamic>> _characters = [];
+  final Set<String> _selectedCharacterIds = {};
+
   bool _loading = true;
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
-    _loadJobs();
+    _loadAllData();
   }
 
   @override
@@ -42,13 +48,15 @@ class _MafixAutomaticStoryGeneratorScreenState
     super.dispose();
   }
 
-  Future<void> _loadJobs() async {
+  Future<void> _loadAllData() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_storageKey);
 
-    if (raw != null && raw.isNotEmpty) {
+    // Load story requests.
+    final rawJobs = prefs.getString(_storageKey);
+
+    if (rawJobs != null && rawJobs.isNotEmpty) {
       try {
-        final decoded = jsonDecode(raw);
+        final decoded = jsonDecode(rawJobs);
 
         if (decoded is List) {
           _jobs = decoded
@@ -61,9 +69,60 @@ class _MafixAutomaticStoryGeneratorScreenState
       }
     }
 
+    // Load saved characters from Character Creation Engine.
+    await _loadCharacters();
+
     if (mounted) {
       setState(() => _loading = false);
     }
+  }
+
+  Future<void> _loadCharacters() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_characterStorageKey);
+
+    if (raw == null || raw.isEmpty) {
+      _characters = [];
+      return;
+    }
+
+    try {
+      final decoded = jsonDecode(raw);
+
+      if (decoded is List) {
+        _characters = decoded
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+      } else {
+        _characters = [];
+      }
+    } catch (_) {
+      _characters = [];
+    }
+
+    // Remove selections for characters that no longer exist.
+    final availableIds = _characters
+        .map((character) => character['id']?.toString() ?? '')
+        .toSet();
+
+    _selectedCharacterIds.removeWhere(
+      (id) => !availableIds.contains(id),
+    );
+  }
+
+  Future<void> _refreshCharacters() async {
+    await _loadCharacters();
+
+    if (!mounted) return;
+
+    setState(() {});
+
+    _showMessage(
+      _characters.isEmpty
+          ? 'No saved characters found.'
+          : '${_characters.length} saved characters loaded.',
+    );
   }
 
   Future<void> _saveJobs() async {
@@ -75,12 +134,34 @@ class _MafixAutomaticStoryGeneratorScreenState
     );
   }
 
+  void _toggleCharacter(String id, bool selected) {
+    setState(() {
+      if (selected) {
+        _selectedCharacterIds.add(id);
+      } else {
+        _selectedCharacterIds.remove(id);
+      }
+    });
+  }
+
+  List<Map<String, dynamic>> _getSelectedCharacters() {
+    return _characters.where((character) {
+      final id = character['id']?.toString() ?? '';
+      return _selectedCharacterIds.contains(id);
+    }).map((character) {
+      // Store a snapshot of the character profile with the story job.
+      return Map<String, dynamic>.from(character);
+    }).toList();
+  }
+
   Future<void> _createStoryJob() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _saving = true);
 
     try {
+      final selectedCharacters = _getSelectedCharacters();
+
       final job = <String, dynamic>{
         'id': DateTime.now().microsecondsSinceEpoch.toString(),
         'title': _titleController.text.trim(),
@@ -89,21 +170,29 @@ class _MafixAutomaticStoryGeneratorScreenState
         'language': _language,
         'style': _style,
         'duration': _duration,
+        'selectedCharacters': selectedCharacters,
+        'selectedCharacterCount': selectedCharacters.length,
         'status': 'Waiting for AI connection',
         'episodes': [],
         'createdAt': DateTime.now().toIso8601String(),
       };
 
       _jobs.insert(0, job);
+
       await _saveJobs();
 
       _titleController.clear();
       _promptController.clear();
 
+      setState(() {
+        _selectedCharacterIds.clear();
+      });
+
       if (!mounted) return;
 
       _showMessage(
-        'Story request saved. AI connection is the next step.',
+        'Story request saved with '
+        '${selectedCharacters.length} selected characters.',
       );
     } catch (e) {
       _showMessage('Could not save request: $e');
@@ -122,6 +211,7 @@ class _MafixAutomaticStoryGeneratorScreenState
     });
 
     await _saveJobs();
+
     _showMessage('Story request deleted.');
   }
 
@@ -152,6 +242,12 @@ class _MafixAutomaticStoryGeneratorScreenState
   }
 
   void _showJobDetails(Map<String, dynamic> job) {
+    final selected = job['selectedCharacters'];
+
+    final selectedCharacters = selected is List
+        ? selected.whereType<Map>().toList()
+        : <Map>[];
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -170,14 +266,35 @@ class _MafixAutomaticStoryGeneratorScreenState
                 _detail('Status', job['status']),
                 const SizedBox(height: 12),
                 const Text(
+                  'SELECTED CHARACTERS',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                if (selectedCharacters.isEmpty)
+                  const Text('No characters selected.')
+                else
+                  ...selectedCharacters.map((character) {
+                    final name =
+                        character['name']?.toString() ?? 'Unnamed';
+                    final type =
+                        character['type']?.toString() ?? 'Character';
+
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text('• $name ($type)'),
+                    );
+                  }),
+                const SizedBox(height: 12),
+                const Text(
                   'AI PRODUCTION',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'The request is saved. Automatic script and scene '
-                  'generation will become available after the AI '
-                  'backend is connected.',
+                  'The story request and selected character profiles '
+                  'are saved locally. AI script generation, voice '
+                  'generation, animation and MP4 rendering still '
+                  'require backend and rendering integration.',
                 ),
               ],
             ),
@@ -258,6 +375,128 @@ class _MafixAutomaticStoryGeneratorScreenState
     );
   }
 
+  Widget _buildCharacterSelector() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'CHARACTER LIBRARY',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _refreshCharacters,
+                  tooltip: 'Refresh characters',
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${_characters.length} saved characters available',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (_characters.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 14),
+                child: Text(
+                  'No saved characters found. Create characters '
+                  'first in Character Creation Engine, then return '
+                  'here and press refresh.',
+                  style: TextStyle(height: 1.5),
+                ),
+              )
+            else ...[
+              const Text(
+                'Select all the characters you want to use in this story:',
+              ),
+              const SizedBox(height: 8),
+              for (final character in _characters)
+                _buildCharacterTile(character),
+              const Divider(),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${_selectedCharacterIds.length} characters selected',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _selectedCharacterIds
+                          ..clear()
+                          ..addAll(
+                            _characters.map(
+                              (character) =>
+                                  character['id']?.toString() ?? '',
+                            ),
+                          );
+                        _selectedCharacterIds.remove('');
+                      });
+                    },
+                    child: const Text('SELECT ALL'),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _selectedCharacterIds.clear();
+                      });
+                    },
+                    child: const Text('CLEAR'),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCharacterTile(Map<String, dynamic> character) {
+    final id = character['id']?.toString() ?? '';
+    final name = character['name']?.toString() ?? 'Unnamed Character';
+    final type = character['type']?.toString() ?? 'Character';
+    final voice = character['voice']?.toString() ?? '';
+
+    return CheckboxListTile(
+      value: _selectedCharacterIds.contains(id),
+      onChanged: id.isEmpty
+          ? null
+          : (value) => _toggleCharacter(id, value ?? false),
+      controlAffinity: ListTileControlAffinity.leading,
+      contentPadding: EdgeInsets.zero,
+      title: Text(
+        name,
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+      subtitle: Text(
+        voice.isEmpty ? type : '$type • Voice: $voice',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      secondary: const CircleAvatar(
+        child: Icon(Icons.person_outline),
+      ),
+    );
+  }
+
   Widget _buildSavedJobs() {
     if (_jobs.isEmpty) {
       return const Card(
@@ -288,7 +527,8 @@ class _MafixAutomaticStoryGeneratorScreenState
               subtitle: Text(
                 '${job['episodeCount']} episodes'
                 ' • ${job['language']}'
-                '\n${job['status']}',
+                '\n${job['status']}'
+                '\nCharacters: ${job['selectedCharacterCount'] ?? 0}',
               ),
               isThreeLine: true,
               onTap: () => _showJobDetails(job),
@@ -354,9 +594,10 @@ class _MafixAutomaticStoryGeneratorScreenState
                   ),
                   SizedBox(height: 8),
                   Text(
-                    'Describe your story once. The planned AI '
-                    'pipeline will turn it into episodes, scripts, '
-                    'characters and scenes automatically.',
+                    'Describe your story once. Select reusable '
+                    'characters from your library. The planned AI '
+                    'pipeline will use these profiles when creating '
+                    'episodes and scenes.',
                     style: TextStyle(height: 1.5),
                   ),
                 ],
@@ -389,11 +630,8 @@ class _MafixAutomaticStoryGeneratorScreenState
               decoration: const InputDecoration(
                 labelText: 'Write your story prompt',
                 hintText:
-                    'Example: Create an educational comedy '
-                    'series about a smart boy who learns important '
-                    'life lessons from his teacher. Include funny '
-                    'situations, multiple characters and meaningful '
-                    'lessons in every episode.',
+                    'Describe the story, its purpose, events, '
+                    'lessons and what should happen in each episode...',
                 alignLabelWithHint: true,
                 border: OutlineInputBorder(),
               ),
@@ -405,7 +643,11 @@ class _MafixAutomaticStoryGeneratorScreenState
               },
             ),
 
-            _sectionTitle('2. PRODUCTION SETTINGS'),
+            _sectionTitle('2. SELECT YOUR CHARACTERS'),
+
+            _buildCharacterSelector(),
+
+            _sectionTitle('3. PRODUCTION SETTINGS'),
 
             _buildDropdown(
               label: 'Number of Episodes',
@@ -483,15 +725,16 @@ class _MafixAutomaticStoryGeneratorScreenState
               child: Padding(
                 padding: EdgeInsets.all(14),
                 child: Text(
-                  'CURRENT STATUS: STORY REQUEST STORAGE. '
-                  'AI script generation, automatic scene creation '
-                  'and MP4 rendering are not connected yet.',
+                  'CURRENT STATUS: STORY REQUESTS AND CHARACTER '
+                  'PROFILES ARE STORED LOCALLY. AI script generation, '
+                  'automatic scene creation, voice generation and '
+                  'MP4 rendering still require backend integration.',
                   style: TextStyle(height: 1.5),
                 ),
               ),
             ),
 
-            _sectionTitle('3. YOUR STORY REQUESTS'),
+            _sectionTitle('4. YOUR STORY REQUESTS'),
 
             _buildSavedJobs(),
 
