@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'mafix_scene_creation_screen.dart';
+
 class MafixAiVideoEngineScreen extends StatefulWidget {
   const MafixAiVideoEngineScreen({super.key});
 
@@ -160,6 +162,7 @@ class _MafixAiVideoEngineScreenState
 
           const SizedBox(height: 16),
 
+          // CHARACTER AND ASSET LIBRARY BUTTON
           FilledButton.icon(
             onPressed: () {
               Navigator.push(
@@ -171,6 +174,25 @@ class _MafixAiVideoEngineScreenState
             },
             icon: const Icon(Icons.collections_bookmark_outlined),
             label: const Text('OPEN CHARACTER & ASSET LIBRARY'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(55),
+            ),
+          ),
+
+          const SizedBox(height: 10),
+
+          // SCENE CREATION ENGINE BUTTON
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const MafixSceneCreationScreen(),
+                ),
+              );
+            },
+            icon: const Icon(Icons.movie_filter_outlined),
+            label: const Text('OPEN SCENE CREATION ENGINE'),
             style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(55),
             ),
@@ -211,12 +233,34 @@ class _MafixAiVideoEngineScreenState
             ),
           ),
 
-          const _BuildStep(number: '1', title: 'Character and asset library'),
-          const _BuildStep(number: '2', title: 'Reusable animations'),
-          const _BuildStep(number: '3', title: 'Voice and lip-sync'),
-          const _BuildStep(number: '4', title: 'Subtitle engine'),
-          const _BuildStep(number: '5', title: 'Video rendering and MP4 export'),
-          const _BuildStep(number: '6', title: 'Connect Cartoon Studio'),
+          const _BuildStep(
+            number: '1',
+            title: 'Character and asset library',
+          ),
+          const _BuildStep(
+            number: '2',
+            title: 'Scene creation engine',
+          ),
+          const _BuildStep(
+            number: '3',
+            title: 'Reusable animations',
+          ),
+          const _BuildStep(
+            number: '4',
+            title: 'Voice and lip-sync',
+          ),
+          const _BuildStep(
+            number: '5',
+            title: 'Subtitle engine',
+          ),
+          const _BuildStep(
+            number: '6',
+            title: 'Video rendering and MP4 export',
+          ),
+          const _BuildStep(
+            number: '7',
+            title: 'Connect Cartoon Studio',
+          ),
         ],
       ),
     );
@@ -257,7 +301,9 @@ class _ModuleTile extends StatelessWidget {
       color: selected ? theme.colorScheme.secondaryContainer : null,
       child: ListTile(
         onTap: onTap,
-        leading: CircleAvatar(child: Icon(module.icon)),
+        leading: CircleAvatar(
+          child: Icon(module.icon),
+        ),
         title: Text(
           module.title,
           style: const TextStyle(fontWeight: FontWeight.w600),
@@ -298,7 +344,10 @@ class _ModuleDetails extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.check_circle_outline, size: 18),
+                    const Icon(
+                      Icons.check_circle_outline,
+                      size: 18,
+                    ),
                     const SizedBox(width: 9),
                     Expanded(
                       child: Text(
