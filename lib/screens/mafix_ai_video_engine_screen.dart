@@ -5,7 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class MafixAiVideoEngineScreen extends StatefulWidget {
-  const MafixAiVideoEngineScreen({super.key});
+  final String projectName;
+  final String initialPrompt;
+
+  const MafixAiVideoEngineScreen({
+    super.key,
+    this.projectName = 'MAFIX AI VIDEO ENGINE',
+    this.initialPrompt = '',
+  });
 
   @override
   State<MafixAiVideoEngineScreen> createState() =>
@@ -30,6 +37,10 @@ class _MafixAiVideoEngineScreenState
   @override
   void initState() {
     super.initState();
+
+    // Load the weekly prompt from the selected Cartoon Studio project.
+    _promptController.text = widget.initialPrompt;
+
     _loadJobs();
   }
 
@@ -93,6 +104,7 @@ class _MafixAiVideoEngineScreenState
       final job = <String, dynamic>{
         'id': _newId(),
         'type': 'prompt',
+        'projectName': widget.projectName,
         'prompt': prompt,
         'createdAt': DateTime.now().toIso8601String(),
         'status': 'Saved locally — backend connection required',
@@ -154,6 +166,7 @@ class _MafixAiVideoEngineScreenState
       final job = <String, dynamic>{
         'id': _newId(),
         'type': 'audio',
+        'projectName': widget.projectName,
         'audioName': audio.name,
         'audioPath': audio.path,
         'audioSizeBytes': audio.size,
@@ -508,7 +521,7 @@ class _MafixAiVideoEngineScreenState
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('MAFIX AI VIDEO ENGINE'),
+        title: Text(widget.projectName),
         centerTitle: true,
       ),
       body: ListView(
