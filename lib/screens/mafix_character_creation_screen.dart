@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// MAFIX AI - Character Creation Engine
-/// Creates and stores reusable character profiles locally.
+import 'mafix_character_edit_screen.dart';
+import 'mafix_character_consistency_screen.dart';
 
 class MafixCharacterCreationScreen extends StatefulWidget {
   const MafixCharacterCreationScreen({super.key});
@@ -45,6 +45,8 @@ class _MafixCharacterCreationScreenState
     'Business Person',
     'Shopkeeper',
     'Criminal Character',
+    'Witness',
+    'Government Officer',
     'Other',
   ];
 
@@ -82,27 +84,40 @@ class _MafixCharacterCreationScreenState
     super.dispose();
   }
 
+  Future<List<dynamic>> _readCharacters() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_storageKey);
+
+    if (raw == null || raw.isEmpty) return [];
+
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) return decoded;
+    } catch (_) {
+      return [];
+    }
+
+    return [];
+  }
+
+  Future<void> _writeCharacters(List<dynamic> characters) async {
+    final prefs = await SharedPreferences.getInstance();
+
+    await prefs.setString(
+      _storageKey,
+      jsonEncode(characters),
+    );
+  }
+
   Future<void> _saveCharacter() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _saving = true);
 
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final characters = await _readCharacters();
 
-      final raw = prefs.getString(_storageKey);
-
-      List<dynamic> characters = [];
-
-      if (raw != null && raw.isNotEmpty) {
-        final decoded = jsonDecode(raw);
-
-        if (decoded is List) {
-          characters = decoded;
-        }
-      }
-
-      final character = {
+      final character = <String, dynamic>{
         'id': DateTime.now().microsecondsSinceEpoch.toString(),
         'name': _nameController.text.trim(),
         'type': _selectedType,
@@ -121,10 +136,7 @@ class _MafixCharacterCreationScreenState
 
       characters.add(character);
 
-      await prefs.setString(
-        _storageKey,
-        jsonEncode(characters),
-      );
+      await _writeCharacters(characters);
 
       if (!mounted) return;
 
@@ -168,38 +180,16 @@ class _MafixCharacterCreationScreenState
     });
   }
 
-  Future<void> _showSavedCharacters() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    final raw = prefs.getString(_storageKey);
-
-    List<dynamic> characters = [];
-
-    if (raw != null && raw.isNotEmpty) {
-      final decoded = jsonDecode(raw);
-
-      if (decoded is List) {
-        characters = decoded;
-      }
-    }
+  Future<void> _openSavedCharacters() async {
+    final characters = await _readCharacters();
 
     if (!mounted) return;
 
-    Navigator.push(
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => _SavedCharactersScreen(
-          characters: characters,
-          onDelete: (id) async {
-            characters.removeWhere(
-              (item) => item['id'].toString() == id,
-            );
-
-            await prefs.setString(
-              _storageKey,
-              jsonEncode(characters),
-            );
-          },
+          initialCharacters: characters,
         ),
       ),
     );
@@ -269,7 +259,7 @@ class _MafixCharacterCreationScreenState
         title: const Text('CHARACTER CREATION ENGINE'),
         actions: [
           IconButton(
-            onPressed: _showSavedCharacters,
+            onPressed: _openSavedCharacters,
             tooltip: 'Saved characters',
             icon: const Icon(Icons.collections_bookmark),
           ),
@@ -452,7 +442,7 @@ class _MafixCharacterCreationScreenState
             const SizedBox(height: 12),
 
             OutlinedButton.icon(
-              onPressed: _showSavedCharacters,
+              onPressed: _openSavedCharacters,
               icon: const Icon(Icons.people_alt_outlined),
               label: const Text('VIEW SAVED CHARACTERS'),
               style: OutlinedButton.styleFrom(
@@ -469,16 +459,14 @@ class _MafixCharacterCreationScreenState
 }
 
 // ============================================================
-// SAVED CHARACTERS
+// SAVED CHARACTERS MANAGEMENT
 // ============================================================
 
 class _SavedCharactersScreen extends StatefulWidget {
-  final List<dynamic> characters;
-  final Future<void> Function(String id) onDelete;
+  final List<dynamic> initialCharacters;
 
   const _SavedCharactersScreen({
-    required this.characters,
-    required this.onDelete,
+    required this.initialCharacters,
   });
 
   @override
@@ -488,48 +476,208 @@ class _SavedCharactersScreen extends StatefulWidget {
 
 class _SavedCharactersScreenState
     extends State<_SavedCharactersScreen> {
+  static const String _storageKey = 'mafix_created_characters_v1';
+
   late List<dynamic> _characters;
 
   @override
   void initState() {
     super.initState();
-    _characters = List<dynamic>.from(widget.characters);
+
+    _characters = List<dynamic>.from(
+      widget.initialCharacters,
+    );
   }
 
-  Future<void> _deleteCharacter(dynamic character) async {
+  Future<void> _persist() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    await prefs.setString(
+      _storageKey,
+      jsonEncode(_characters),
+    );
+  }
+
+  Future<void> _editCharacter(
+    Map<String, dynamic> character,
+  ) async {
+    final updated = await Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MafixCharacterEditScreen(
+          character: character,
+        ),
+      ),
+    );
+
+    if (updated == null || !mounted) return;
+
+    final index = _characters.indexWhere(
+      (item) => item['id'].toString() == updated['id'].toString(),
+    );
+
+    if (index == -1) return;
+
+    setState(() {
+      _characters[index] = updated;
+    });
+
+    await _persist();
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Character updated successfully!'),
+      ),
+    );
+  }
+
+  void _openConsistency(
+    Map<String, dynamic> character,
+  ) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MafixCharacterConsistencyScreen(
+          character: character,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deleteCharacter(
+    Map<String, dynamic> character,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Delete character?'),
         content: Text(
           'Delete ${character['name']} from your saved characters?',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            onPressed: () {
+              Navigator.pop(dialogContext, false);
+            },
+            child: const Text('CANCEL'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
+            onPressed: () {
+              Navigator.pop(dialogContext, true);
+            },
+            child: const Text('DELETE'),
           ),
         ],
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
 
     final id = character['id'].toString();
-
-    await widget.onDelete(id);
-
-    if (!mounted) return;
 
     setState(() {
       _characters.removeWhere(
         (item) => item['id'].toString() == id,
       );
     });
+
+    await _persist();
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Character deleted.'),
+      ),
+    );
+  }
+
+  void _showDetails(
+    Map<String, dynamic> character,
+  ) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          character['name']?.toString() ?? 'Character',
+        ),
+        content: SingleChildScrollView(
+          child: Text(
+            character.entries
+                .where((entry) =>
+                    entry.key != 'id' &&
+                    entry.key != 'createdAt')
+                .map((entry) => '${entry.key}: ${entry.value}')
+                .join('\n\n'),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+            },
+            child: const Text('CLOSE'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showCharacterActions(
+    Map<String, dynamic> character,
+  ) {
+    showModalBottomSheet(
+      context: context,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Wrap(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.info_outline),
+                title: const Text('View Character Details'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _showDetails(character);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Edit Character'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _editCharacter(character);
+                },
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.verified_user_outlined,
+                ),
+                title: const Text(
+                  'Generate Character Identity Prompt',
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _openConsistency(character);
+                },
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.delete_outline,
+                  color: Colors.red,
+                ),
+                title: const Text('Delete Character'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _deleteCharacter(character);
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -540,13 +688,26 @@ class _SavedCharactersScreenState
       ),
       body: _characters.isEmpty
           ? const Center(
-              child: Text('No saved characters yet.'),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.people_outline,
+                    size: 55,
+                  ),
+                  SizedBox(height: 12),
+                  Text('No saved characters yet.'),
+                ],
+              ),
             )
           : ListView.builder(
               padding: const EdgeInsets.all(12),
               itemCount: _characters.length,
               itemBuilder: (context, index) {
-                final character = _characters[index];
+                final character =
+                    Map<String, dynamic>.from(
+                  _characters[index] as Map,
+                );
 
                 return Card(
                   child: ListTile(
@@ -554,41 +715,23 @@ class _SavedCharactersScreenState
                       child: Icon(Icons.person),
                     ),
                     title: Text(
-                      character['name']?.toString() ?? 'Unnamed',
+                      character['name']?.toString() ??
+                          'Unnamed Character',
                     ),
                     subtitle: Text(
-                      '${character['type']} • ${character['gender']}',
-                    ),
-                    trailing: IconButton(
-                      onPressed: () => _deleteCharacter(character),
-                      icon: const Icon(Icons.delete_outline),
+                      '${character['type'] ?? 'Character'}'
+                      ' • ${character['gender'] ?? ''}',
                     ),
                     onTap: () {
-                      showDialog(
-                        context: context,
-                        builder: (_) => AlertDialog(
-                          title: Text(
-                            character['name']?.toString() ?? 'Character',
-                          ),
-                          content: SingleChildScrollView(
-                            child: Text(
-                              character.entries
-                                  .where((e) =>
-                                      e.key != 'id' &&
-                                      e.key != 'createdAt')
-                                  .map((e) => '${e.key}: ${e.value}')
-                                  .join('\n\n'),
-                            ),
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context),
-                              child: const Text('CLOSE'),
-                            ),
-                          ],
-                        ),
-                      );
+                      _showDetails(character);
                     },
+                    trailing: IconButton(
+                      tooltip: 'Character actions',
+                      icon: const Icon(Icons.more_vert),
+                      onPressed: () {
+                        _showCharacterActions(character);
+                      },
+                    ),
                   ),
                 );
               },
