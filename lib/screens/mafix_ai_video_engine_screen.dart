@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'mafix_automatic_story_generator_screen.dart';
 import 'mafix_character_creation_screen.dart';
 import 'mafix_scene_creation_screen.dart';
+import 'mafix_episode_production_manager_screen.dart';
 
 class MafixAiVideoEngineScreen extends StatefulWidget {
   const MafixAiVideoEngineScreen({super.key});
@@ -114,6 +115,15 @@ class _MafixAiVideoEngineScreenState
       context,
       MaterialPageRoute(
         builder: (_) => const MafixAssetLibraryScreen(),
+      ),
+    );
+  }
+
+  void _openEpisodeProductionManager() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const MafixEpisodeProductionManagerScreen(),
       ),
     );
   }
@@ -247,6 +257,18 @@ class _MafixAiVideoEngineScreenState
             ),
           ),
 
+          const SizedBox(height: 10),
+
+          // EPISODE PRODUCTION MANAGER
+          FilledButton.icon(
+            onPressed: _openEpisodeProductionManager,
+            icon: const Icon(Icons.video_collection_outlined),
+            label: const Text('OPEN EPISODE PRODUCTION MANAGER'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(55),
+            ),
+          ),
+
           const SizedBox(height: 22),
 
           Text(
@@ -296,22 +318,26 @@ class _MafixAiVideoEngineScreenState
           ),
           const _BuildStep(
             number: '4',
-            title: 'Reusable animations',
+            title: 'Episode production manager',
           ),
           const _BuildStep(
             number: '5',
-            title: 'Voice and lip-sync',
+            title: 'Reusable animations',
           ),
           const _BuildStep(
             number: '6',
-            title: 'Subtitle engine',
+            title: 'Voice and lip-sync',
           ),
           const _BuildStep(
             number: '7',
-            title: 'Video rendering and MP4 export',
+            title: 'Subtitle engine',
           ),
           const _BuildStep(
             number: '8',
+            title: 'Video rendering and MP4 export',
+          ),
+          const _BuildStep(
+            number: '9',
             title: 'Connect Cartoon Studio',
           ),
         ],
