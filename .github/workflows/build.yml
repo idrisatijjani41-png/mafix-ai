@@ -46,7 +46,6 @@ jobs:
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" >> android/local.properties
 
           cd android
-
           gradle wrapper --gradle-version 9.3.1 --distribution-type all
 
           test -f gradlew
@@ -138,6 +137,72 @@ jobs:
 
               path.write_text(updated)
               print(f"Updated {path}")
+          PY
+
+      - name: Fix flutter_tts for AGP 9
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path.home() / ".pub-cache/hosted/pub.dev"
+          files = list(root.glob("flutter_tts-*/android/build.gradle"))
+
+          if not files:
+              raise SystemExit("flutter_tts Android build.gradle not found")
+
+          for path in files:
+              content = path.read_text()
+
+              # Remove obsolete Kotlin Android plugin declarations.
+              content, removed_apply = re.subn(
+                  r'(?m)^[ \t]*apply[ \t]+plugin:[ \t]*'
+                  r'["\'](?:kotlin-android|org\.jetbrains\.kotlin\.android)["\']'
+                  r'[ \t]*;?[ \t]*\n?',
+                  '',
+                  content
+              )
+
+              content, removed_id = re.subn(
+                  r'(?m)^[ \t]*id[ \t]*'
+                  r'["\'](?:kotlin-android|org\.jetbrains\.kotlin\.android)["\']'
+                  r'[ \t]*;?[ \t]*\n?',
+                  '',
+                  content
+              )
+
+              # Ensure Android block exists.
+              android_match = re.search(
+                  r'(?m)^android[ \t]*\{',
+                  content
+              )
+
+              if not android_match:
+                  raise SystemExit(
+                      f"Android block not found in {path}"
+                  )
+
+              # Add compileSdk if the plugin does not declare it.
+              if not re.search(
+                  r'(?m)^\s*compileSdk(?:Version)?(?:\s|=)',
+                  content
+              ):
+                  insert_at = android_match.end()
+                  content = (
+                      content[:insert_at]
+                      + "\n    compileSdkVersion 36\n"
+                      + content[insert_at:]
+                  )
+
+              path.write_text(content)
+
+              print(f"Patched: {path}")
+              print(
+                  "Removed Kotlin plugin declarations:",
+                  removed_apply + removed_id
+              )
+              print("flutter_tts compileSdk configured.")
 
           PY
 
