@@ -46,7 +46,6 @@ jobs:
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" >> android/local.properties
 
           cd android
-
           gradle wrapper --gradle-version 9.3.1 --distribution-type all
 
           test -f gradlew
@@ -167,7 +166,7 @@ jobs:
           for path in files:
               content = path.read_text()
 
-              # Keep Kotlin Gradle Plugin only for AGP versions below 9.
+              # Apply Kotlin Gradle Plugin only when AGP is below 9.
               plugin_pattern = re.compile(
                   r"(?m)^[ \t]*apply plugin:[ \t]*"
                   r"['\"](?:kotlin-android|org\.jetbrains\.kotlin\.android)['\"]"
@@ -184,14 +183,14 @@ jobs:
                       count=1
                   )
 
-              # Upgrade Kotlin compiler classpath for compilerOptions DSL.
+              # Use Kotlin compiler version supporting compilerOptions.
               content = re.sub(
                   r"(?m)(ext\.kotlin_version\s*=\s*)['\"][^'\"]+['\"]",
                   r"\g<1>'2.2.20'",
                   content
               )
 
-              # Remove the old kotlinOptions block completely.
+              # Remove old kotlinOptions block.
               old_options = re.search(
                   r"\bkotlinOptions\s*\{",
                   content
@@ -205,7 +204,7 @@ jobs:
                       + content[closing + 1:]
                   )
 
-              # Ensure Android block exists.
+              # Locate Android block.
               android_match = re.search(
                   r"(?m)^\s*android\s*\{",
                   content
@@ -216,7 +215,7 @@ jobs:
                       f"Android block not found in {path}"
                   )
 
-              # Ensure compileSdk is configured.
+              # Ensure compileSdk exists.
               if not re.search(
                   r"(?m)^\s*compileSdk(?:Version)?(?:\s|=)",
                   content
@@ -228,7 +227,7 @@ jobs:
                       + content[opening + 1:]
                   )
 
-              # Add built-in Kotlin compiler options outside android block.
+              # Add Kotlin built-in compiler options.
               if not re.search(
                   r"(?m)^\s*kotlin\s*\{\s*compilerOptions\s*\{",
                   content
@@ -242,7 +241,7 @@ jobs:
                   closing = find_block_end(content, opening)
 
                   kotlin_block = """
-          
+
           kotlin {
               compilerOptions {
                   jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
@@ -256,20 +255,6 @@ jobs:
                       + content[closing + 1:]
                   )
 
-              # Verify migration before Gradle starts.
-              if re.search(r"\bkotlinOptions\s*\{", content):
-                  raise SystemExit(
-                      f"Old kotlinOptions block remains in {path}"
-                  )
-
-              if not re.search(
-                  r"(?m)^\s*kotlin\s*\{\s*compilerOptions\s*\{",
-                  content
-              ):
-                  raise SystemExit(
-                      f"Built-in Kotlin compilerOptions missing in {path}"
-                  )
-
               path.write_text(content)
               print(f"Successfully migrated: {path}")
 
@@ -278,12 +263,10 @@ jobs:
       - name: Verify Android Gradle configuration
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
           test -d "$ANDROID_HOME/platforms/android-36"
           test -d "$ANDROID_HOME/build-tools/36.0.0"
-
-          echo "Checking flutter_tts Kotlin migration..."
 
           TTS_FILE=$(find "$HOME/.pub-cache/hosted/pub.dev" \
             -path "*/flutter_tts-*/android/build.gradle" \
@@ -291,13 +274,35 @@ jobs:
 
           test -n "$TTS_FILE"
 
-          if grep -n "kotlinOptions" "$TTS_FILE"; then
-            echo "ERROR: Old kotlinOptions still exists"
-            exit 1
-          fi
+          python3 - "$TTS_FILE" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
 
-          grep -n "compilerOptions" "$TTS_FILE"
-          grep -n "compileSdk" "$TTS_FILE"
+          path = Path(sys.argv[1])
+          content = path.read_text()
+
+          # Ignore // comments before checking actual Gradle code.
+          code = re.sub(r"(?m)^\s*//.*$", "", content)
+
+          if re.search(r"(?m)^\s*kotlinOptions\s*\{", code):
+              raise SystemExit("ERROR: Old kotlinOptions block remains")
+
+          if not re.search(
+              r"(?m)^\s*kotlin\s*\{\s*compilerOptions\s*\{",
+              code
+          ):
+              raise SystemExit("ERROR: Kotlin compilerOptions block missing")
+
+          if not re.search(
+              r"(?m)^\s*compileSdk(?:Version)?(?:\s|=)",
+              code
+          ):
+              raise SystemExit("ERROR: flutter_tts compileSdk missing")
+
+          print("flutter_tts Gradle verification passed")
+          PY
+
           grep -n "compileSdk" android/app/build.gradle.kts
 
           flutter doctor -v
@@ -310,12 +315,14 @@ jobs:
             --dart-define=MAFIX_LIVE_TOKEN="$MAFIX_LIVE_TOKEN"
 
       - name: Verify APK
+        shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
-          test -f build/app/outputs/flutter-apk/app-release.apk
+          APK="build/app/outputs/flutter-apk/app-release.apk"
 
-          ls -lh build/app/outputs/flutter-apk/app-release.apk
+          test -f "$APK"
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
