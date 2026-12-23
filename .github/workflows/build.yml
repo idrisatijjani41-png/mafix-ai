@@ -1,4 +1,3 @@
-
 name: Build Mafix AI APK
 
 on:
@@ -90,12 +89,15 @@ jobs:
           content = path.read_text()
 
           updated, count = re.subn(
-              r'(?m)^(\s*compileSdk\s*=\s*).+$',
+              r'(?m)^([ \t]*compileSdk[ \t]*=[ \t]*).+$',
               r'\g<1>36',
               content
           )
 
-          if count == 0 and "compileSdk = 36" not in content:
+          if count == 0 and not re.search(
+              r'(?m)^[ \t]*compileSdk[ \t]*=[ \t]*36[ \t]*$',
+              content
+          ):
               raise SystemExit("App compileSdk declaration not found")
 
           path.write_text(updated if count else content)
@@ -154,19 +156,36 @@ jobs:
 
           def find_block_end(source, opening):
               depth = 0
+              quote = None
+              escaped = False
+
               for index in range(opening, len(source)):
-                  if source[index] == "{":
+                  char = source[index]
+
+                  if quote:
+                      if escaped:
+                          escaped = False
+                      elif char == "\\":
+                          escaped = True
+                      elif char == quote:
+                          quote = None
+                      continue
+
+                  if char in ("'", '"'):
+                      quote = char
+                  elif char == "{":
                       depth += 1
-                  elif source[index] == "}":
+                  elif char == "}":
                       depth -= 1
                       if depth == 0:
                           return index
+
               raise SystemExit("Unbalanced Gradle braces")
 
           for path in files:
               content = path.read_text()
 
-              # Apply Kotlin Gradle Plugin only when AGP is below 9.
+              # Remove the old Kotlin Android plugin application.
               plugin_pattern = re.compile(
                   r"(?m)^[ \t]*apply plugin:[ \t]*"
                   r"['\"](?:kotlin-android|org\.jetbrains\.kotlin\.android)['\"]"
@@ -183,7 +202,7 @@ jobs:
                       count=1
                   )
 
-              # Use Kotlin compiler version supporting compilerOptions.
+              # Update Kotlin plugin version if declared.
               content = re.sub(
                   r"(?m)(ext\.kotlin_version\s*=\s*)['\"][^'\"]+['\"]",
                   r"\g<1>'2.2.20'",
@@ -204,9 +223,9 @@ jobs:
                       + content[closing + 1:]
                   )
 
-              # Locate Android block.
+              # Find the Android block.
               android_match = re.search(
-                  r"(?m)^\s*android\s*\{",
+                  r"(?m)^[ \t]*android[ \t]*\{",
                   content
               )
 
@@ -215,32 +234,29 @@ jobs:
                       f"Android block not found in {path}"
                   )
 
-              # Ensure compileSdk exists.
+              opening = content.find("{", android_match.start())
+              closing = find_block_end(content, opening)
+
+              # Ensure compileSdk is present.
               if not re.search(
-                  r"(?m)^\s*compileSdk(?:Version)?(?:\s|=)",
+                  r"(?m)^[ \t]*compileSdk(?:Version)?(?:[ \t]|=)",
                   content
               ):
-                  opening = content.find("{", android_match.start())
                   content = (
                       content[:opening + 1]
                       + "\n    compileSdk 36\n"
                       + content[opening + 1:]
                   )
 
-              # Add Kotlin built-in compiler options.
-              if not re.search(
-                  r"(?m)^\s*kotlin\s*\{\s*compilerOptions\s*\{",
-                  content
-              ):
                   android_match = re.search(
-                      r"(?m)^\s*android\s*\{",
+                      r"(?m)^[ \t]*android[ \t]*\{",
                       content
                   )
-
                   opening = content.find("{", android_match.start())
                   closing = find_block_end(content, opening)
 
-                  kotlin_block = """
+              # Always insert the required built-in Kotlin block.
+              kotlin_block = """
 
           kotlin {
               compilerOptions {
@@ -249,11 +265,11 @@ jobs:
           }
           """
 
-                  content = (
-                      content[:closing + 1]
-                      + kotlin_block
-                      + content[closing + 1:]
-                  )
+              content = (
+                  content[:closing + 1]
+                  + kotlin_block
+                  + content[closing + 1:]
+              )
 
               path.write_text(content)
               print(f"Successfully migrated: {path}")
@@ -282,20 +298,22 @@ jobs:
           path = Path(sys.argv[1])
           content = path.read_text()
 
-          # Ignore // comments before checking actual Gradle code.
-          code = re.sub(r"(?m)^\s*//.*$", "", content)
+          # Remove single-line comments for verification.
+          code = re.sub(r"(?m)^[ \t]*//.*$", "", content)
 
-          if re.search(r"(?m)^\s*kotlinOptions\s*\{", code):
+          if re.search(r"\bkotlinOptions\s*\{", code):
               raise SystemExit("ERROR: Old kotlinOptions block remains")
 
           if not re.search(
-              r"(?m)^\s*kotlin\s*\{\s*compilerOptions\s*\{",
+              r"\bkotlin\s*\{\s*compilerOptions\s*\{",
               code
           ):
-              raise SystemExit("ERROR: Kotlin compilerOptions block missing")
+              raise SystemExit(
+                  "ERROR: Kotlin compilerOptions block missing"
+              )
 
           if not re.search(
-              r"(?m)^\s*compileSdk(?:Version)?(?:\s|=)",
+              r"(?m)^[ \t]*compileSdk(?:Version)?(?:[ \t]|=)",
               code
           ):
               raise SystemExit("ERROR: flutter_tts compileSdk missing")
