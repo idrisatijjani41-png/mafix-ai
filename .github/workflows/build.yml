@@ -35,15 +35,10 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
-
       - name: Install Android SDK 36
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
             -type f -name sdkmanager | sort | tail -n 1)
@@ -62,476 +57,204 @@ jobs:
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-      - name: Generate missing Android project files
+      - name: Regenerate Android project using Flutter
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
-          mkdir -p /tmp/mafix_android_template
+          echo "Flutter version:"
+          flutter --version
+
+          TEMPLATE="$RUNNER_TEMP/mafix-android-template"
+
+          rm -rf "$TEMPLATE"
+          mkdir -p "$TEMPLATE"
+
+          echo "Generating a completely fresh Android project..."
 
           flutter create \
             --platforms=android \
             --org com.mafixai \
-            --project-name mafix_ai \
+            --project-name app \
             --no-pub \
-            /tmp/mafix_android_template
+            "$TEMPLATE"
 
-          python3 - <<'PY'
-          from pathlib import Path
-          import shutil
-
-          source = Path("/tmp/mafix_android_template/android")
-          target = Path("android")
-
-          target.mkdir(parents=True, exist_ok=True)
-
-          copied = 0
-
-          for item in source.rglob("*"):
-              if not item.is_file():
-                  continue
-
-              relative = item.relative_to(source)
-              destination = target / relative
-
-              if not destination.exists():
-                  destination.parent.mkdir(
-                      parents=True,
-                      exist_ok=True
-                  )
-                  shutil.copy2(item, destination)
-                  copied += 1
-                  print(f"Generated missing file: {destination}")
-
-          print(f"Missing Android files generated: {copied}")
-          PY
-
-      - name: Generate missing Gradle Wrapper
-        shell: bash
-        run: |
-          set -e
-
-          if [ ! -f android/gradlew ] || \
-             [ ! -f android/gradle/wrapper/gradle-wrapper.properties ] || \
-             [ ! -f android/gradle/wrapper/gradle-wrapper.jar ]; then
-
-            echo "Generating Gradle Wrapper..."
-
-            mkdir -p /tmp/mafix_wrapper
-            cd /tmp/mafix_wrapper
-
-            printf " " > build.gradle
-
-            gradle wrapper \
-              --gradle-version 9.3.1 \
-              --distribution-type bin
-
-            cd "$GITHUB_WORKSPACE"
-
-            mkdir -p android/gradle/wrapper
-
-            cp /tmp/mafix_wrapper/gradlew android/
-            cp /tmp/mafix_wrapper/gradlew.bat android/
-            cp /tmp/mafix_wrapper/gradle/wrapper/* \
-              android/gradle/wrapper/
-
-            chmod +x android/gradlew
-          else
-            echo "Existing Gradle Wrapper found."
+          if [ ! -d "$TEMPLATE/android" ]; then
+            echo "ERROR: Flutter did not generate Android project"
+            exit 1
           fi
 
-      - name: Get Flutter dependencies
-        shell: bash
-        run: |
-          set -e
-          flutter --version
-          flutter pub get
+          echo "Removing old Android Gradle configuration..."
+          rm -rf android
 
-      - name: Prepare Android Gradle configuration
+          echo "Installing fresh Flutter-generated Android project..."
+          cp -a "$TEMPLATE/android" ./android
+
+          echo "Fresh Android project installed."
+
+          echo "Generated Android files:"
+          find android -maxdepth 4 -type f | sort
+
+      - name: Configure Android SDK and plugin compatibility
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
           python3 - <<'PY'
           from pathlib import Path
           import re
           import sys
 
-          def find_end(src, opening):
-              depth = 0
-              quote = None
-              triple = False
-              escape = False
-              line_comment = False
-              block_comment = False
-              i = opening
-
-              while i < len(src):
-                  c = src[i]
-                  n = src[i + 1] if i + 1 < len(src) else ""
-
-                  if line_comment:
-                      if c == "\n":
-                          line_comment = False
-                      i += 1
-                      continue
-
-                  if block_comment:
-                      if c == "*" and n == "/":
-                          block_comment = False
-                          i += 2
-                      else:
-                          i += 1
-                      continue
-
-                  if quote:
-                      if escape:
-                          escape = False
-                          i += 1
-                          continue
-
-                      if c == "\\":
-                          escape = True
-                          i += 1
-                          continue
-
-                      if triple:
-                          if src.startswith(quote * 3, i):
-                              quote = None
-                              triple = False
-                              i += 3
-                          else:
-                              i += 1
-                          continue
-
-                      if c == quote:
-                          quote = None
-
-                      i += 1
-                      continue
-
-                  if c == "/" and n == "/":
-                      line_comment = True
-                      i += 2
-                      continue
-
-                  if c == "/" and n == "*":
-                      block_comment = True
-                      i += 2
-                      continue
-
-                  if c in ("'", '"'):
-                      if src.startswith(c * 3, i):
-                          quote = c
-                          triple = True
-                          i += 3
-                      else:
-                          quote = c
-                          i += 1
-                      continue
-
-                  if c == "{":
-                      depth += 1
-                  elif c == "}":
-                      depth -= 1
-                      if depth == 0:
-                          return i
-
-                  i += 1
-
-              raise RuntimeError("Unclosed Gradle block")
-
-          def remove_blocks(src, name):
-              matches = list(
-                  re.finditer(r'\b' + name + r'\s*\{', src)
-              )
-
-              for match in reversed(matches):
-                  opening = src.find("{", match.start())
-                  closing = find_end(src, opening)
-
-                  start = match.start()
-                  while start > 0 and src[start - 1] in " \t":
-                      start -= 1
-
-                  end = closing + 1
-
-                  if end < len(src) and src[end] == "\n":
-                      end += 1
-
-                  src = src[:start] + src[end:]
-
-              return src
-
-          def remove_old_kotlin_plugin(src):
-              src = re.sub(
-                  r'(?m)^[ \t]*apply\s+plugin:\s*'
-                  r'["\'](?:kotlin-android|'
-                  r'org\.jetbrains\.kotlin\.android)["\']'
-                  r'[ \t]*\n?',
-                  '',
-                  src
-              )
-
-              src = re.sub(
-                  r'(?m)^[ \t]*apply\s*\(\s*plugin\s*=\s*'
-                  r'["\'](?:kotlin-android|'
-                  r'org\.jetbrains\.kotlin\.android)["\']'
-                  r'\s*\)[ \t]*\n?',
-                  '',
-                  src
-              )
-
-              matches = list(re.finditer(r'\bplugins\s*\{', src))
-
-              for match in reversed(matches):
-                  opening = src.find("{", match.start())
-                  closing = find_end(src, opening)
-
-                  body = src[opening + 1:closing]
-
-                  body = re.sub(
-                      r'(?m)^[ \t]*'
-                      r'id\s*\(?\s*["\']'
-                      r'(?:org\.jetbrains\.kotlin\.android|'
-                      r'kotlin-android)["\']\s*\)?'
-                      r'(?:\s+version\s+["\'][^"\']+["\'])?'
-                      r'(?:\s+apply\s+false)?'
-                      r'[ \t]*\n?',
-                      '',
-                      body
-                  )
-
-                  src = (
-                      src[:opening + 1]
-                      + body
-                      + src[closing:]
-                  )
-
-              return src
-
-          def add_compile_sdk(src):
-              matches = list(re.finditer(r'\bandroid\s*\{', src))
-
-              for match in reversed(matches):
-                  opening = src.find("{", match.start())
-                  closing = find_end(src, opening)
-                  body = src[opening + 1:closing]
-
-                  pattern = re.compile(
-                      r'(?m)^([ \t]*)'
-                      r'(?:compileSdkVersion|compileSdk)'
-                      r'\b[^\n]*'
-                  )
-
-                  if pattern.search(body):
-                      body = pattern.sub(
-                          lambda m: m.group(1) + "compileSdk = 36",
-                          body,
-                          count=1
-                      )
-                  else:
-                      body = "\n    compileSdk = 36" + body
-
-                  src = (
-                      src[:opening + 1]
-                      + body
-                      + src[closing:]
-                  )
-
-              return src
-
-          def add_java_17(src):
-              matches = list(re.finditer(r'\bandroid\s*\{', src))
-
-              for match in reversed(matches):
-                  opening = src.find("{", match.start())
-                  closing = find_end(src, opening)
-                  body = src[opening + 1:closing]
-
-                  options = list(
-                      re.finditer(r'\bcompileOptions\s*\{', body)
-                  )
-
-                  if options:
-                      opt = options[-1]
-                      opt_open = body.find("{", opt.start())
-                      opt_close = find_end(body, opt_open)
-
-                      opt_body = body[opt_open + 1:opt_close]
-
-                      for key in (
-                          "sourceCompatibility",
-                          "targetCompatibility"
-                      ):
-                          pattern = re.compile(
-                              r'(?m)^([ \t]*)' + key +
-                              r'\s*(?:=|\s)\s*'
-                              r'(?:JavaVersion\.)?'
-                              r'VERSION_[A-Za-z0-9_]+[^\n]*'
-                          )
-
-                          if pattern.search(opt_body):
-                              opt_body = pattern.sub(
-                                  lambda m: (
-                                      m.group(1) + key +
-                                      " = JavaVersion.VERSION_17"
-                                  ),
-                                  opt_body,
-                                  count=1
-                              )
-                          else:
-                              opt_body += (
-                                  "\n        " + key +
-                                  " = JavaVersion.VERSION_17"
-                              )
-
-                      body = (
-                          body[:opt_open + 1]
-                          + opt_body
-                          + body[opt_close:]
-                      )
-                  else:
-                      body += """
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
-          """
-
-                  src = (
-                      src[:opening + 1]
-                      + body
-                      + src[closing:]
-                  )
-
-              return src
-
-          def migrate_kotlin_options(src, has_kotlin):
-              had_old_options = bool(
-                  re.search(r'\bkotlinOptions\s*\{', src)
-              )
-
-              src = remove_blocks(src, "kotlinOptions")
-
-              if had_old_options and has_kotlin:
-                  if not re.search(
-                      r'\bkotlin\s*\{\s*compilerOptions\s*\{',
-                      src
-                  ):
-                      src = src.rstrip() + """
-
-          kotlin {
-              compilerOptions {
-                  jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
-              }
-          }
-          """
-
-              return src
-
-          # Application Gradle configuration.
-          settings = Path("android/settings.gradle.kts")
           app = Path("android/app/build.gradle.kts")
 
-          if not settings.exists() or not app.exists():
-              sys.exit("Android settings or app Gradle file is missing")
+          if not app.exists():
+              sys.exit("ERROR: Flutter-generated app Gradle file is missing")
 
-          settings_text = settings.read_text()
+          src = app.read_text()
 
-          settings_text = re.sub(
-              r'(?m)^[ \t]*id\(["\']'
-              r'org\.jetbrains\.kotlin\.android'
-              r'["\']\)\s+version\s+["\'][^"\']+["\']'
-              r'\s+apply\s+false[ \t]*\n?',
-              '',
-              settings_text
+          # Use Android SDK 36 for the application.
+          sdk_pattern = re.compile(
+              r'(?m)^([ \t]*)compileSdk\s*=.*$'
           )
 
-          settings.write_text(settings_text)
+          if sdk_pattern.search(src):
+              src = sdk_pattern.sub(
+                  lambda m: m.group(1) + "compileSdk = 36",
+                  src,
+                  count=1
+              )
+          else:
+              android_block = re.search(r'\bandroid\s*\{', src)
 
-          app_text = app.read_text()
+              if not android_block:
+                  sys.exit("ERROR: Android block not found in app Gradle")
 
-          app_text = re.sub(
-              r'(?m)^[ \t]*id\(["\']'
-              r'org\.jetbrains\.kotlin\.android'
-              r'["\']\)[ \t]*\n?',
-              '',
-              app_text
+              position = android_block.end()
+              src = (
+                  src[:position]
+                  + "\n    compileSdk = 36"
+                  + src[position:]
+              )
+
+          # Keep the required MAFIX application identity.
+          src = re.sub(
+              r'(?m)^([ \t]*)namespace\s*=.*$',
+              r'\1namespace = "com.mafixai.app"',
+              src,
+              count=1
           )
 
-          app_text = add_compile_sdk(app_text)
-          app_text = add_java_17(app_text)
-          app.write_text(app_text)
-
-          # Actual Flutter plugin Android modules only.
-          root = Path.home() / ".pub-cache/hosted/pub.dev"
-
-          files = sorted(
-              list(root.glob("*/android/build.gradle"))
-              + list(root.glob("*/android/build.gradle.kts"))
+          src = re.sub(
+              r'(?m)^([ \t]*)applicationId\s*=.*$',
+              r'\1applicationId = "com.mafixai.app"',
+              src,
+              count=1
           )
 
-          if not files:
-              sys.exit("No Flutter Android plugin Gradle files found")
+          app.write_text(src)
 
-          repaired = 0
+          # Repair actual Flutter plugin Gradle files.
+          # This deliberately avoids parsing Gradle braces.
+          pub_cache = Path.home() / ".pub-cache/hosted/pub.dev"
 
-          for path in files:
-              src = path.read_text()
-              original = src
+          if not pub_cache.exists():
+              sys.exit("ERROR: Flutter pub cache not found")
 
-              has_kotlin = any(path.parent.rglob("*.kt"))
+          plugin_files = sorted(
+              list(pub_cache.glob("*/android/build.gradle"))
+              + list(pub_cache.glob("*/android/build.gradle.kts"))
+          )
 
-              src = remove_old_kotlin_plugin(src)
-              src = migrate_kotlin_options(src, has_kotlin)
-              src = add_compile_sdk(src)
-              src = add_java_17(src)
+          changed = 0
+          sdk_added = 0
 
-              if src != original:
-                  path.write_text(src)
-                  repaired += 1
+          for path in plugin_files:
+              text = path.read_text()
+              original = text
 
-              check = path.read_text()
+              # Align Java source and target versions to Java 17.
+              text = re.sub(
+                  r'JavaVersion\.VERSION_(?:1_8|[0-9]+)',
+                  'JavaVersion.VERSION_17',
+                  text
+              )
 
-              if re.search(r'\bkotlinOptions\s*\{', check):
-                  sys.exit(f"Old Kotlin options remain: {path}")
+              # Align explicit Kotlin JVM targets to 17.
+              text = re.sub(
+                  r"""(?m)(jvmTarget\s*=\s*)['"](?:1\.8|[0-9]+)['"]""",
+                  r'\1"17"',
+                  text
+              )
 
-              if re.search(
-                  r'(?m)^\s*apply\s+plugin:\s*'
-                  r'["\'](?:kotlin-android|'
-                  r'org\.jetbrains\.kotlin\.android)["\']',
-                  check
-              ):
-                  sys.exit(f"Old Kotlin plugin remains: {path}")
+              # Add compileSdk only if the plugin has no declaration.
+              if not re.search(r'\bcompileSdk(?:Version)?\b', text):
+                  match = re.search(r'\bandroid\s*\{', text)
 
-              if "sourceCompatibility = JavaVersion.VERSION_17" not in check:
-                  sys.exit(f"Java 17 source target missing: {path}")
+                  if match:
+                      position = match.end()
 
-              if "targetCompatibility = JavaVersion.VERSION_17" not in check:
-                  sys.exit(f"Java 17 target missing: {path}")
+                      if path.suffix == ".kts":
+                          declaration = "\n    compileSdk = 36\n"
+                      else:
+                          declaration = "\n    compileSdkVersion 36\n"
 
-          print("--------------------------------")
-          print(f"Android plugin modules: {len(files)}")
-          print(f"Gradle files repaired: {repaired}")
-          print("Java target: 17")
-          print("Kotlin target: 17 where configured")
-          print("Android configuration prepared.")
-          print("--------------------------------")
+                      text = (
+                          text[:position]
+                          + declaration
+                          + text[position:]
+                      )
+
+                      sdk_added += 1
+
+              if text != original:
+                  path.write_text(text)
+                  changed += 1
+
+          print("----------------------------------")
+          print("Android configuration prepared")
+          print(f"Plugin Gradle files found: {len(plugin_files)}")
+          print(f"Plugin files updated: {changed}")
+          print(f"Missing compileSdk declarations added: {sdk_added}")
+          print("Application ID: com.mafixai.app")
+          print("Application compileSdk: 36")
+          print("Java compatibility: 17")
+          print("----------------------------------")
           PY
 
-      - name: Verify Android SDK and Gradle Wrapper
+      - name: Get Flutter dependencies
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
+
+          flutter pub get
+
+      - name: Verify generated Android project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f android/settings.gradle.kts
+          test -f android/app/build.gradle.kts
+          test -f android/gradlew
+          test -f android/gradle/wrapper/gradle-wrapper.properties
+          test -f android/gradle/wrapper/gradle-wrapper.jar
+
+          grep -q 'namespace = "com.mafixai.app"' \
+            android/app/build.gradle.kts
+
+          grep -q 'applicationId = "com.mafixai.app"' \
+            android/app/build.gradle.kts
+
+          grep -q 'compileSdk = 36' \
+            android/app/build.gradle.kts
 
           test -d "$ANDROID_HOME/platforms/android-36"
           test -d "$ANDROID_HOME/build-tools/36.0.0"
-          test -x android/gradlew
-          test -f android/gradle/wrapper/gradle-wrapper.jar
-          test -f android/gradle/wrapper/gradle-wrapper.properties
 
-          grep -n "compileSdk" android/app/build.gradle.kts
+          chmod +x android/gradlew
+
+          echo "Android project verification passed."
+          echo "Application ID: com.mafixai.app"
 
           cd android
           ./gradlew --version
@@ -541,25 +264,29 @@ jobs:
         env:
           MAFIX_LIVE_TOKEN: ${{ secrets.LIVE_AUTH_TOKEN }}
         run: |
-          set -o pipefail
+          set -euo pipefail
+
           mkdir -p build/diagnostics
 
-          flutter build apk --release --verbose \
+          flutter build apk \
+            --release \
+            --verbose \
             --dart-define=MAFIX_LIVE_TOKEN="$MAFIX_LIVE_TOKEN" \
             2>&1 | tee build/diagnostics/flutter-build.log
 
       - name: Verify APK
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
           APK="build/app/outputs/flutter-apk/app-release.apk"
 
           if [ ! -s "$APK" ]; then
-            echo "APK was not generated"
+            echo "ERROR: APK was not generated"
             exit 1
           fi
 
+          echo "APK successfully generated:"
           ls -lh "$APK"
 
       - name: Upload APK
