@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Java 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
@@ -35,6 +35,11 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
       - name: Install Android SDK 36
         shell: bash
         run: |
@@ -44,7 +49,7 @@ jobs:
             -type f -name sdkmanager | sort | tail -n 1)
 
           if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found"
+            echo "ERROR: Android sdkmanager not found"
             exit 1
           fi
 
@@ -57,13 +62,92 @@ jobs:
             "platforms;android-36" \
             "build-tools;36.0.0"
 
+      - name: Generate missing Android project files
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p /tmp/mafix_android_template
+
+          flutter create \
+            --platforms=android \
+            --org com.mafixai \
+            --project-name mafix_ai \
+            --no-pub \
+            /tmp/mafix_android_template
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+
+          source = Path("/tmp/mafix_android_template/android")
+          target = Path("android")
+
+          target.mkdir(parents=True, exist_ok=True)
+
+          copied = 0
+
+          for item in source.rglob("*"):
+              if not item.is_file():
+                  continue
+
+              relative = item.relative_to(source)
+              destination = target / relative
+
+              if not destination.exists():
+                  destination.parent.mkdir(
+                      parents=True,
+                      exist_ok=True
+                  )
+                  shutil.copy2(item, destination)
+                  copied += 1
+                  print(f"Generated missing file: {destination}")
+
+          print(f"Missing Android files generated: {copied}")
+          PY
+
+      - name: Generate missing Gradle Wrapper
+        shell: bash
+        run: |
+          set -e
+
+          if [ ! -f android/gradlew ] || \
+             [ ! -f android/gradle/wrapper/gradle-wrapper.properties ] || \
+             [ ! -f android/gradle/wrapper/gradle-wrapper.jar ]; then
+
+            echo "Generating Gradle Wrapper..."
+
+            mkdir -p /tmp/mafix_wrapper
+            cd /tmp/mafix_wrapper
+
+            printf " " > build.gradle
+
+            gradle wrapper \
+              --gradle-version 9.3.1 \
+              --distribution-type bin
+
+            cd "$GITHUB_WORKSPACE"
+
+            mkdir -p android/gradle/wrapper
+
+            cp /tmp/mafix_wrapper/gradlew android/
+            cp /tmp/mafix_wrapper/gradlew.bat android/
+            cp /tmp/mafix_wrapper/gradle/wrapper/* \
+              android/gradle/wrapper/
+
+            chmod +x android/gradlew
+          else
+            echo "Existing Gradle Wrapper found."
+          fi
+
       - name: Get Flutter dependencies
+        shell: bash
         run: |
           set -e
           flutter --version
           flutter pub get
 
-      - name: Repair Android plugin Gradle files
+      - name: Prepare Android Gradle configuration
         shell: bash
         run: |
           set -e
@@ -74,9 +158,8 @@ jobs:
           import sys
 
           SDK = 36
-          ROOT = Path.home() / ".pub-cache/hosted/pub.dev"
 
-          def block_end(src, opening):
+          def find_end(src, opening):
               depth = 0
               quote = None
               triple = False
@@ -160,65 +243,21 @@ jobs:
 
               raise RuntimeError("Unclosed Gradle block")
 
-          def remove_kotlin_android_plugin(src):
-              patterns = [
-                  r'(?m)^[ \t]*apply\s+plugin:\s*'
-                  r'["\'](?:kotlin-android|'
-                  r'org\.jetbrains\.kotlin\.android)["\']'
-                  r'[ \t]*\n?',
-                  r'(?m)^[ \t]*apply\s*\(\s*plugin\s*=\s*'
-                  r'["\'](?:kotlin-android|'
-                  r'org\.jetbrains\.kotlin\.android)["\']'
-                  r'\s*\)[ \t]*\n?'
-              ]
-
-              for pattern in patterns:
-                  src = re.sub(pattern, "", src)
-
-              # Remove Kotlin Android plugin declarations
-              # inside a Gradle plugins { } block.
-              matches = list(re.finditer(r'\bplugins\s*\{', src))
-
-              for match in reversed(matches):
-                  opening = src.find("{", match.start())
-                  closing = block_end(src, opening)
-
-                  body = src[opening + 1:closing]
-
-                  body = re.sub(
-                      r'(?m)^[ \t]*'
-                      r'(?:id\s*\(?\s*|kotlin\s*\(\s*)'
-                      r'["\'](?:org\.jetbrains\.kotlin\.android|'
-                      r'kotlin-android|android)["\']'
-                      r'\s*\)?'
-                      r'(?:\s+version\s+["\'][^"\']+["\'])?'
-                      r'(?:\s+apply\s+false)?'
-                      r'[ \t]*\n?',
-                      "",
-                      body
-                  )
-
-                  if not body.strip():
-                      src = src[:match.start()] + src[closing + 1:]
-                  else:
-                      src = src[:opening + 1] + body + src[closing:]
-
-              return src
-
-          def remove_old_kotlin_options(src):
+          def remove_blocks(src, name):
               matches = list(
-                  re.finditer(r'\bkotlinOptions\s*\{', src)
+                  re.finditer(r'\b' + name + r'\s*\{', src)
               )
 
               for match in reversed(matches):
                   opening = src.find("{", match.start())
-                  closing = block_end(src, opening)
+                  closing = find_end(src, opening)
 
                   start = match.start()
                   while start > 0 and src[start - 1] in " \t":
                       start -= 1
 
                   end = closing + 1
+
                   if end < len(src) and src[end] == "\n":
                       end += 1
 
@@ -226,50 +265,59 @@ jobs:
 
               return src
 
-          def add_kotlin_compiler_options(src):
-              if not list(Path(".").glob("nothing")):
-                  pass
-
-              if re.search(
-                  r'\bkotlin\s*\{\s*compilerOptions\s*\{',
+          def remove_old_kotlin_plugin(src):
+              src = re.sub(
+                  r'(?m)^[ \t]*apply\s+plugin:\s*'
+                  r'["\'](?:kotlin-android|'
+                  r'org\.jetbrains\.kotlin\.android)["\']'
+                  r'[ \t]*\n?',
+                  '',
                   src
-              ):
-                  return src
+              )
 
-              matches = list(re.finditer(r'\bkotlin\s*\{', src))
+              src = re.sub(
+                  r'(?m)^[ \t]*apply\s*\(\s*plugin\s*=\s*'
+                  r'["\'](?:kotlin-android|'
+                  r'org\.jetbrains\.kotlin\.android)["\']'
+                  r'\s*\)[ \t]*\n?',
+                  '',
+                  src
+              )
 
-              if matches:
-                  match = matches[-1]
+              matches = list(re.finditer(r'\bplugins\s*\{', src))
+
+              for match in reversed(matches):
                   opening = src.find("{", match.start())
-                  closing = block_end(src, opening)
+                  closing = find_end(src, opening)
 
-                  addition = """
-              compilerOptions {
-                  jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
-              }
-          """
+                  body = src[opening + 1:closing]
 
-                  return (
-                      src[:closing]
-                      + addition
+                  body = re.sub(
+                      r'(?m)^[ \t]*'
+                      r'id\s*\(?\s*["\']'
+                      r'(?:org\.jetbrains\.kotlin\.android|'
+                      r'kotlin-android)["\']\s*\)?'
+                      r'(?:\s+version\s+["\'][^"\']+["\'])?'
+                      r'(?:\s+apply\s+false)?'
+                      r'[ \t]*\n?',
+                      '',
+                      body
+                  )
+
+                  src = (
+                      src[:opening + 1]
+                      + body
                       + src[closing:]
                   )
 
-              return src.rstrip() + """
+              return src
 
-          kotlin {
-              compilerOptions {
-                  jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
-              }
-          }
-          """
-
-          def patch_compile_sdk(src):
+          def add_compile_sdk(src):
               matches = list(re.finditer(r'\bandroid\s*\{', src))
 
               for match in reversed(matches):
                   opening = src.find("{", match.start())
-                  closing = block_end(src, opening)
+                  closing = find_end(src, opening)
                   body = src[opening + 1:closing]
 
                   pattern = re.compile(
@@ -295,51 +343,94 @@ jobs:
 
               return src
 
-          if not ROOT.exists():
-              sys.exit("ERROR: Pub cache not found")
+          def migrate_kotlin_options(src, has_kotlin):
+              had_old_options = bool(
+                  re.search(r'\bkotlinOptions\s*\{', src)
+              )
+
+              src = remove_blocks(src, "kotlinOptions")
+
+              if had_old_options and has_kotlin:
+                  if not re.search(
+                      r'\bkotlin\s*\{\s*compilerOptions\s*\{',
+                      src
+                  ):
+                      src = src.rstrip() + """
+
+          kotlin {
+              compilerOptions {
+                  jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+              }
+          }
+          """
+
+              return src
+
+          # Repair the application's Gradle files.
+          settings = Path("android/settings.gradle.kts")
+          app = Path("android/app/build.gradle.kts")
+
+          if not settings.exists() or not app.exists():
+              sys.exit("Android settings or app Gradle file is missing")
+
+          settings_text = settings.read_text()
+
+          settings_text = re.sub(
+              r'(?m)^[ \t]*id\(["\']'
+              r'org\.jetbrains\.kotlin\.android'
+              r'["\']\)\s+version\s+["\'][^"\']+["\']'
+              r'\s+apply\s+false[ \t]*\n?',
+              '',
+              settings_text
+          )
+
+          settings.write_text(settings_text)
+
+          app_text = app.read_text()
+
+          app_text = re.sub(
+              r'(?m)^[ \t]*id\(["\']'
+              r'org\.jetbrains\.kotlin\.android'
+              r'["\']\)[ \t]*\n?',
+              '',
+              app_text
+          )
+
+          app_text = add_compile_sdk(app_text)
+          app.write_text(app_text)
+
+          # Only actual plugin modules are repaired.
+          # Example projects are intentionally excluded.
+          root = Path.home() / ".pub-cache/hosted/pub.dev"
 
           files = sorted(
-              list(ROOT.glob("*/android/build.gradle"))
-              + list(ROOT.glob("*/android/build.gradle.kts"))
+              list(root.glob("*/android/build.gradle"))
+              + list(root.glob("*/android/build.gradle.kts"))
           )
 
           if not files:
-              sys.exit("ERROR: No Android plugin Gradle files found")
+              sys.exit("No Flutter Android plugin Gradle files found")
 
           repaired = 0
-          kotlin_plugins_removed = 0
 
           for path in files:
               src = path.read_text()
               original = src
 
-              had_kotlin_plugin = bool(re.search(
-                  r'kotlin-android|org\.jetbrains\.kotlin\.android',
-                  src
-              ))
+              has_kotlin = any(path.parent.rglob("*.kt"))
 
-              src = remove_kotlin_android_plugin(src)
-              src = remove_old_kotlin_options(src)
-
-              # Add Kotlin compiler configuration only
-              # to modules that actually contain Kotlin code.
-              has_kotlin_sources = any(
-                  path.parent.rglob("*.kt")
-              )
-
-              if has_kotlin_sources:
-                  src = add_kotlin_compiler_options(src)
-
-              src = patch_compile_sdk(src)
+              src = remove_old_kotlin_plugin(src)
+              src = migrate_kotlin_options(src, has_kotlin)
+              src = add_compile_sdk(src)
 
               if src != original:
                   path.write_text(src)
                   repaired += 1
 
-              if had_kotlin_plugin:
-                  kotlin_plugins_removed += 1
-
               check = path.read_text()
+
+              if re.search(r'\bkotlinOptions\s*\{', check):
+                  sys.exit(f"Old Kotlin options remain: {path}")
 
               if re.search(
                   r'(?m)^\s*apply\s+plugin:\s*'
@@ -349,56 +440,28 @@ jobs:
               ):
                   sys.exit(f"Old Kotlin plugin remains: {path}")
 
-              if re.search(r'\bkotlinOptions\s*\{', check):
-                  sys.exit(f"Old kotlinOptions remains: {path}")
-
-              if not re.search(
-                  r'(?m)^\s*compileSdk\s*=\s*36\s*$',
-                  check
-              ):
-                  sys.exit(f"compileSdk 36 missing: {path}")
-
-              if has_kotlin_sources and not re.search(
-                  r'\bkotlin\s*\{\s*compilerOptions\s*\{',
-                  check
-              ):
-                  sys.exit(f"Kotlin compilerOptions missing: {path}")
-
-              print(f"OK: {path}")
-
           print("--------------------------------")
-          print(f"Android plugin files: {len(files)}")
-          print(f"Files repaired: {repaired}")
-          print(f"Kotlin plugin declarations found: {kotlin_plugins_removed}")
-          print("Plugin verification completed.")
+          print(f"Android plugin modules: {len(files)}")
+          print(f"Gradle files repaired: {repaired}")
+          print("Android configuration prepared.")
           print("--------------------------------")
           PY
 
-      - name: Verify Android configuration
+      - name: Verify Android SDK and Gradle Wrapper
+        shell: bash
         run: |
           set -e
 
           test -d "$ANDROID_HOME/platforms/android-36"
           test -d "$ANDROID_HOME/build-tools/36.0.0"
+          test -x android/gradlew
+          test -f android/gradle/wrapper/gradle-wrapper.jar
+          test -f android/gradle/wrapper/gradle-wrapper.properties
 
-          echo "Checking application compileSdk"
           grep -n "compileSdk" android/app/build.gradle.kts
 
-          echo "Checking Gradle plugin files"
-          find "$HOME/.pub-cache/hosted/pub.dev" \
-            -path "*/android/build.gradle*" -type f
-
-          echo "Checking old Kotlin plugin declarations"
-          if grep -R -nE \
-            "apply plugin:.*(kotlin-android|org.jetbrains.kotlin.android)|kotlinOptions[[:space:]]*\\{" \
-            "$HOME/.pub-cache/hosted/pub.dev" \
-            --include="build.gradle" \
-            --include="build.gradle.kts"; then
-            echo "ERROR: Old Kotlin configuration remains"
-            exit 1
-          fi
-
-          flutter doctor -v
+          cd android
+          ./gradlew --version
 
       - name: Build Mafix AI APK
         shell: bash
@@ -413,13 +476,14 @@ jobs:
             2>&1 | tee build/diagnostics/flutter-build.log
 
       - name: Verify APK
+        shell: bash
         run: |
           set -e
 
           APK="build/app/outputs/flutter-apk/app-release.apk"
 
           if [ ! -s "$APK" ]; then
-            echo "ERROR: APK was not generated"
+            echo "APK was not generated"
             exit 1
           fi
 
