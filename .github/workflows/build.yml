@@ -7,6 +7,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
@@ -55,9 +58,13 @@ jobs:
             "build-tools;36.0.0"
 
       - name: Get Flutter dependencies
-        run: flutter pub get
+        shell: bash
+        run: |
+          set -e
+          flutter --version
+          flutter pub get
 
-      - name: Prepare Android compileSdk
+      - name: Generate Android compileSdk for ALL plugins
         shell: bash
         run: |
           set -e
@@ -65,75 +72,195 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
+          import sys
 
-          def set_compile_sdk(path, value):
-              content = path.read_text()
+          SDK = 36
 
-              pattern = (
-                  r'(?m)^([ \t]*)'
-                  r'(?:compileSdkVersion|compileSdk)'
-                  r'([ \t]*=[ \t]*|[ \t]+)'
-                  r'.*$'
-              )
+          def find_block_end(source, opening):
+              depth = 0
+              quote = None
+              triple = False
+              line_comment = False
+              block_comment = False
+              escape = False
+              i = opening
 
-              updated, count = re.subn(
-                  pattern,
-                  lambda m: (
-                      m.group(1) + "compileSdk" +
-                      " = " + str(value)
-                  ),
-                  content
-              )
+              while i < len(source):
+                  c = source[i]
+                  n = source[i + 1] if i + 1 < len(source) else ""
 
-              if count == 0:
-                  match = re.search(
-                      r'(?m)^([ \t]*)android\s*\{',
-                      content
+                  if line_comment:
+                      if c == "\n":
+                          line_comment = False
+                      i += 1
+                      continue
+
+                  if block_comment:
+                      if c == "*" and n == "/":
+                          block_comment = False
+                          i += 2
+                      else:
+                          i += 1
+                      continue
+
+                  if quote:
+                      if escape:
+                          escape = False
+                          i += 1
+                          continue
+
+                      if c == "\\":
+                          escape = True
+                          i += 1
+                          continue
+
+                      if triple:
+                          marker = quote * 3
+                          if source.startswith(marker, i):
+                              quote = None
+                              triple = False
+                              i += 3
+                          else:
+                              i += 1
+                          continue
+
+                      if c == quote:
+                          quote = None
+
+                      i += 1
+                      continue
+
+                  if c == "/" and n == "/":
+                      line_comment = True
+                      i += 2
+                      continue
+
+                  if c == "/" and n == "*":
+                      block_comment = True
+                      i += 2
+                      continue
+
+                  if c in ("'", '"'):
+                      if source.startswith(c * 3, i):
+                          quote = c
+                          triple = True
+                          i += 3
+                      else:
+                          quote = c
+                          i += 1
+                      continue
+
+                  if c == "{":
+                      depth += 1
+                  elif c == "}":
+                      depth -= 1
+                      if depth == 0:
+                          return i
+
+                  i += 1
+
+              raise RuntimeError("Unclosed Gradle block")
+
+          def patch_compile_sdk(path):
+              source = path.read_text()
+              matches = list(re.finditer(r'\bandroid\s*\{', source))
+
+              if not matches:
+                  return False
+
+              updated = source
+
+              for match in reversed(matches):
+                  opening = updated.find("{", match.start())
+                  closing = find_block_end(updated, opening)
+
+                  body = updated[opening + 1:closing]
+
+                  sdk_pattern = re.compile(
+                      r'(?m)^([ \t]*)'
+                      r'(?:compileSdkVersion|compileSdk)'
+                      r'\b[^\n]*'
                   )
 
-                  if not match:
+                  def replacement(m):
+                      indent = m.group(1)
+                      return f"{indent}compileSdk = {SDK}"
+
+                  if sdk_pattern.search(body):
+                      body = sdk_pattern.sub(replacement, body, count=1)
+                  else:
+                      body = f"\n    compileSdk = {SDK}" + body
+
+                  updated = (
+                      updated[:opening + 1]
+                      + body
+                      + updated[closing:]
+                  )
+
+              if updated != source:
+                  path.write_text(updated)
+
+              check = path.read_text()
+
+              for match in re.finditer(r'\bandroid\s*\{', check):
+                  opening = check.find("{", match.start())
+                  closing = find_block_end(check, opening)
+                  body = check[opening + 1:closing]
+
+                  if not re.search(
+                      r'(?m)^\s*compileSdk\s*=\s*36\s*$',
+                      body
+                  ):
                       raise RuntimeError(
-                          f"Android block missing: {path}"
+                          f"compileSdk verification failed: {path}"
                       )
 
-                  pos = match.end()
-                  updated = (
-                      content[:pos]
-                      + f"\n    compileSdk = {value}"
-                      + content[pos:]
-                  )
+              print(f"OK: compileSdk 36 -> {path}")
+              return True
 
-              path.write_text(updated)
-              print(f"compileSdk {value}: {path}")
-
+          # Fix the main application.
           app = Path("android/app/build.gradle.kts")
 
           if not app.exists():
-              raise SystemExit(
-                  "android/app/build.gradle.kts not found"
-              )
+              sys.exit("ERROR: app/build.gradle.kts is missing")
 
-          set_compile_sdk(app, 36)
+          if not patch_compile_sdk(app):
+              sys.exit("ERROR: app Android block not found")
 
+          # Fix every downloaded Flutter plugin.
           root = Path.home() / ".pub-cache/hosted/pub.dev"
 
-          packages = [
-              ("file_picker", "android/build.gradle"),
-              ("flutter_tts", "android/build.gradle"),
-          ]
+          if not root.exists():
+              sys.exit("ERROR: Pub cache does not exist")
 
-          for package, relative in packages:
-              matches = list(root.glob(
-                  f"{package}-*/{relative}"
-              ))
+          gradle_files = sorted(
+              list(root.glob("*/android/build.gradle"))
+              + list(root.glob("*/android/build.gradle.kts"))
+          )
 
-              if not matches:
-                  raise SystemExit(
-                      f"{package} Gradle file not found"
-                  )
+          if not gradle_files:
+              sys.exit("ERROR: No plugin Gradle files found")
 
-              for path in matches:
-                  set_compile_sdk(path, 36)
+          scanned = 0
+          patched = 0
+          skipped = []
+
+          for path in gradle_files:
+              try:
+                  if patch_compile_sdk(path):
+                      patched += 1
+                      scanned += 1
+                  else:
+                      skipped.append(str(path))
+              except Exception as error:
+                  print(f"ERROR in {path}: {error}")
+                  raise
+
+          print("--------------------------------")
+          print(f"Android plugin files checked: {len(gradle_files)}")
+          print(f"Android blocks updated: {patched}")
+          print(f"Files without Android blocks: {len(skipped)}")
+          print("--------------------------------")
           PY
 
       - name: Migrate flutter_tts for AGP 9
@@ -144,23 +271,19 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
+          import sys
 
           root = Path.home() / ".pub-cache/hosted/pub.dev"
-
-          files = list(root.glob(
-              "flutter_tts-*/android/build.gradle"
-          ))
+          files = list(root.glob("flutter_tts-*/android/build.gradle"))
 
           if not files:
-              raise SystemExit(
-                  "flutter_tts Gradle file not found"
-              )
+              sys.exit("ERROR: flutter_tts Gradle file not found")
 
           for path in files:
               content = path.read_text()
 
               # Remove legacy Kotlin plugin application.
-              content, plugin_count = re.subn(
+              content = re.sub(
                   r'(?m)^[ \t]*apply\s+plugin:\s*'
                   r'["\'](?:kotlin-android|'
                   r'org\.jetbrains\.kotlin\.android)["\']'
@@ -169,38 +292,17 @@ jobs:
                   content
               )
 
-              # Remove the old android.kotlinOptions block.
-              content, options_count = re.subn(
+              # Remove old Kotlin Android DSL configuration.
+              content = re.sub(
                   r'(?ms)^[ \t]*kotlinOptions\s*\{'
                   r'.*?^[ \t]*\}[ \t]*\n?',
                   '',
                   content
               )
 
-              # Add compileSdk if missing.
+              # Use AGP 9 built-in Kotlin compiler configuration.
               if not re.search(
-                  r'(?m)^[ \t]*compileSdk\s*=?\s*36\s*$',
-                  content
-              ):
-                  android = re.search(
-                      r'(?m)^([ \t]*)android\s*\{',
-                      content
-                  )
-
-                  if not android:
-                      raise SystemExit(
-                          f"Android block missing: {path}"
-                      )
-
-                  content = (
-                      content[:android.end()]
-                      + "\n    compileSdk = 36"
-                      + content[android.end():]
-                  )
-
-              # Configure Kotlin outside the Android block.
-              if not re.search(
-                  r'(?s)\bkotlin\s*\{\s*compilerOptions\s*\{',
+                  r'\bkotlin\s*\{\s*compilerOptions\s*\{',
                   content
               ):
                   content = content.rstrip() + """
@@ -216,43 +318,24 @@ jobs:
 
               check = path.read_text()
 
+              if re.search(r'(?m)^\s*kotlinOptions\s*\{', check):
+                  sys.exit(f"Old kotlinOptions remains: {path}")
+
               if re.search(
-                  r'(?m)^[ \t]*apply\s+plugin:\s*'
+                  r'(?m)^\s*apply\s+plugin:\s*'
                   r'["\'](?:kotlin-android|'
                   r'org\.jetbrains\.kotlin\.android)["\']',
                   check
               ):
-                  raise SystemExit(
-                      f"Legacy Kotlin plugin remains: {path}"
-                  )
-
-              if re.search(
-                  r'(?m)^[ \t]*kotlinOptions\s*\{',
-                  check
-              ):
-                  raise SystemExit(
-                      f"Legacy kotlinOptions remains: {path}"
-                  )
+                  sys.exit(f"Old Kotlin plugin remains: {path}")
 
               if not re.search(
-                  r'(?s)\bkotlin\s*\{\s*compilerOptions\s*\{',
+                  r'\bkotlin\s*\{\s*compilerOptions\s*\{',
                   check
               ):
-                  raise SystemExit(
-                      f"Kotlin compilerOptions missing: {path}"
-                  )
+                  sys.exit(f"Kotlin compilerOptions missing: {path}")
 
-              if not re.search(
-                  r'(?m)^[ \t]*compileSdk\s*=?\s*36\s*$',
-                  check
-              ):
-                  raise SystemExit(
-                      f"compileSdk 36 missing: {path}"
-                  )
-
-              print(f"flutter_tts migrated: {path}")
-              print(f"Removed plugin declarations: {plugin_count}")
-              print(f"Removed kotlinOptions blocks: {options_count}")
+              print(f"AGP 9 migration OK: {path}")
           PY
 
       - name: Verify generated Android configuration
@@ -263,15 +346,18 @@ jobs:
           test -d "$ANDROID_HOME/platforms/android-36"
           test -d "$ANDROID_HOME/build-tools/36.0.0"
 
-          echo "Application compileSdk:"
-          grep -n "compileSdk" \
-            android/app/build.gradle.kts
+          echo "Checking app compileSdk..."
+          grep -n "compileSdk" android/app/build.gradle.kts
 
-          echo "flutter_tts configuration:"
+          echo "Checking every Android plugin..."
           find "$HOME/.pub-cache/hosted/pub.dev" \
-            -path "*/flutter_tts-*/android/build.gradle" \
-            -exec grep -nE \
-            "compileSdk|compilerOptions|jvmTarget|kotlinOptions" {} \;
+            \( -path "*/android/build.gradle" \
+            -o -path "*/android/build.gradle.kts" \) \
+            -type f -print
+
+          echo "Checking flutter_tts migration..."
+          grep -nE "compilerOptions|jvmTarget|kotlinOptions" \
+            "$HOME"/.pub-cache/hosted/pub.dev/flutter_tts-*/android/build.gradle
 
           flutter doctor -v
 
@@ -292,22 +378,15 @@ jobs:
           BUILD_EXIT=${PIPESTATUS[0]}
 
           if [ "$BUILD_EXIT" -ne 0 ]; then
-            echo "Flutter build failed."
-            echo "Collecting Gradle diagnostics..."
+            echo "Flutter build failed. Collecting Gradle diagnostics."
 
-            if [ -x android/gradlew ]; then
-              (
-                cd android
-                ./gradlew assembleRelease \
-                  --stacktrace \
-                  --info \
-                  --no-daemon
-              ) 2>&1 | tee \
-                build/diagnostics/gradle-stacktrace.log
-            else
-              echo "Gradle wrapper missing." \
-                | tee build/diagnostics/gradle-stacktrace.log
-            fi
+            (
+              cd android
+              ./gradlew assembleRelease \
+                --stacktrace \
+                --info \
+                --no-daemon
+            ) 2>&1 | tee build/diagnostics/gradle-stacktrace.log
           fi
 
           exit "$BUILD_EXIT"
@@ -319,11 +398,12 @@ jobs:
 
           APK="build/app/outputs/flutter-apk/app-release.apk"
 
-          if [ ! -f "$APK" ]; then
-            echo "APK was not generated."
+          if [ ! -s "$APK" ]; then
+            echo "ERROR: APK was not generated."
             exit 1
           fi
 
+          echo "APK successfully generated:"
           ls -lh "$APK"
 
       - name: Upload APK
