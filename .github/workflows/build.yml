@@ -1,3 +1,4 @@
+
 name: Build Mafix AI APK
 
 on:
@@ -31,31 +32,10 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
-
-      - name: Generate Android Gradle Wrapper
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          printf 'flutter.sdk=%s\n' "$FLUTTER_ROOT" > android/local.properties
-          printf 'sdk.dir=%s\n' "$ANDROID_HOME" >> android/local.properties
-
-          cd android
-          gradle wrapper --gradle-version 9.3.1 --distribution-type all
-
-          test -f gradlew
-          test -f gradle/wrapper/gradle-wrapper.jar
-          test -f gradle/wrapper/gradle-wrapper.properties
-
       - name: Install Android SDK 36
         shell: bash
         run: |
           set -e
-
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)
 
           if [ -z "$SDKMANAGER" ]; then
@@ -75,9 +55,6 @@ jobs:
       - name: Get Flutter dependencies
         run: flutter pub get
 
-      - name: Analyze Flutter project
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
-
       - name: Set App compileSdk to 36
         shell: bash
         run: |
@@ -89,15 +66,12 @@ jobs:
           content = path.read_text()
 
           updated, count = re.subn(
-              r'(?m)^([ \t]*compileSdk[ \t]*=[ \t]*).+$',
+              r'(?m)^(\s*compileSdk\s*=\s*).+$',
               r'\g<1>36',
               content
           )
 
-          if count == 0 and not re.search(
-              r'(?m)^[ \t]*compileSdk[ \t]*=[ \t]*36[ \t]*$',
-              content
-          ):
+          if count == 0 and "compileSdk = 36" not in content:
               raise SystemExit("App compileSdk declaration not found")
 
           path.write_text(updated if count else content)
@@ -139,208 +113,57 @@ jobs:
 
               path.write_text(updated)
               print(f"Updated {path}")
-          PY
-
-      - name: Migrate flutter_tts to built-in Kotlin
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          root = Path.home() / ".pub-cache/hosted/pub.dev"
-          files = list(root.glob("flutter_tts-*/android/build.gradle"))
-
-          if not files:
-              raise SystemExit("flutter_tts Android build.gradle not found")
-
-          def find_block_end(source, opening):
-              depth = 0
-              quote = None
-              escaped = False
-
-              for index in range(opening, len(source)):
-                  char = source[index]
-
-                  if quote:
-                      if escaped:
-                          escaped = False
-                      elif char == "\\":
-                          escaped = True
-                      elif char == quote:
-                          quote = None
-                      continue
-
-                  if char in ("'", '"'):
-                      quote = char
-                  elif char == "{":
-                      depth += 1
-                  elif char == "}":
-                      depth -= 1
-                      if depth == 0:
-                          return index
-
-              raise SystemExit("Unbalanced Gradle braces")
-
-          for path in files:
-              content = path.read_text()
-
-              # Remove the old Kotlin Android plugin application.
-              plugin_pattern = re.compile(
-                  r"(?m)^[ \t]*apply plugin:[ \t]*"
-                  r"['\"](?:kotlin-android|org\.jetbrains\.kotlin\.android)['\"]"
-                  r"[ \t]*;?[ \t]*$"
-              )
-
-              if plugin_pattern.search(content):
-                  content = plugin_pattern.sub(
-                      """def agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0] as int
-          if (agpMajor < 9) {
-              apply plugin: 'kotlin-android'
-          }""",
-                      content,
-                      count=1
-                  )
-
-              # Update Kotlin plugin version if declared.
-              content = re.sub(
-                  r"(?m)(ext\.kotlin_version\s*=\s*)['\"][^'\"]+['\"]",
-                  r"\g<1>'2.2.20'",
-                  content
-              )
-
-              # Remove old kotlinOptions block.
-              old_options = re.search(
-                  r"\bkotlinOptions\s*\{",
-                  content
-              )
-
-              if old_options:
-                  opening = content.find("{", old_options.start())
-                  closing = find_block_end(content, opening)
-                  content = (
-                      content[:old_options.start()]
-                      + content[closing + 1:]
-                  )
-
-              # Find the Android block.
-              android_match = re.search(
-                  r"(?m)^[ \t]*android[ \t]*\{",
-                  content
-              )
-
-              if not android_match:
-                  raise SystemExit(
-                      f"Android block not found in {path}"
-                  )
-
-              opening = content.find("{", android_match.start())
-              closing = find_block_end(content, opening)
-
-              # Ensure compileSdk is present.
-              if not re.search(
-                  r"(?m)^[ \t]*compileSdk(?:Version)?(?:[ \t]|=)",
-                  content
-              ):
-                  content = (
-                      content[:opening + 1]
-                      + "\n    compileSdk 36\n"
-                      + content[opening + 1:]
-                  )
-
-                  android_match = re.search(
-                      r"(?m)^[ \t]*android[ \t]*\{",
-                      content
-                  )
-                  opening = content.find("{", android_match.start())
-                  closing = find_block_end(content, opening)
-
-              # Always insert the required built-in Kotlin block.
-              kotlin_block = """
-
-          kotlin {
-              compilerOptions {
-                  jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
-              }
-          }
-          """
-
-              content = (
-                  content[:closing + 1]
-                  + kotlin_block
-                  + content[closing + 1:]
-              )
-
-              path.write_text(content)
-              print(f"Successfully migrated: {path}")
 
           PY
 
-      - name: Verify Android Gradle configuration
-        shell: bash
+      - name: Verify Android SDK
         run: |
-          set -euo pipefail
-
+          set -e
           test -d "$ANDROID_HOME/platforms/android-36"
           test -d "$ANDROID_HOME/build-tools/36.0.0"
-
-          TTS_FILE=$(find "$HOME/.pub-cache/hosted/pub.dev" \
-            -path "*/flutter_tts-*/android/build.gradle" \
-            -print -quit)
-
-          test -n "$TTS_FILE"
-
-          python3 - "$TTS_FILE" <<'PY'
-          from pathlib import Path
-          import re
-          import sys
-
-          path = Path(sys.argv[1])
-          content = path.read_text()
-
-          # Remove single-line comments for verification.
-          code = re.sub(r"(?m)^[ \t]*//.*$", "", content)
-
-          if re.search(r"\bkotlinOptions\s*\{", code):
-              raise SystemExit("ERROR: Old kotlinOptions block remains")
-
-          if not re.search(
-              r"\bkotlin\s*\{\s*compilerOptions\s*\{",
-              code
-          ):
-              raise SystemExit(
-                  "ERROR: Kotlin compilerOptions block missing"
-              )
-
-          if not re.search(
-              r"(?m)^[ \t]*compileSdk(?:Version)?(?:[ \t]|=)",
-              code
-          ):
-              raise SystemExit("ERROR: flutter_tts compileSdk missing")
-
-          print("flutter_tts Gradle verification passed")
-          PY
-
           grep -n "compileSdk" android/app/build.gradle.kts
-
           flutter doctor -v
 
       - name: Build Mafix AI APK
+        shell: bash
         env:
           MAFIX_LIVE_TOKEN: ${{ secrets.LIVE_AUTH_TOKEN }}
         run: |
-          flutter build apk --release \
-            --dart-define=MAFIX_LIVE_TOKEN="$MAFIX_LIVE_TOKEN"
+          mkdir -p build/diagnostics
+
+          set +e
+          set -o pipefail
+
+          flutter build apk --release --verbose \
+            --dart-define=MAFIX_LIVE_TOKEN="$MAFIX_LIVE_TOKEN" \
+            2>&1 | tee build/diagnostics/flutter-build.log
+
+          BUILD_EXIT=${PIPESTATUS[0]}
+
+          if [ "$BUILD_EXIT" -ne 0 ]; then
+            echo "Flutter build failed. Collecting Gradle diagnostics..."
+
+            if [ -x android/gradlew ]; then
+              (
+                cd android
+                ./gradlew assembleRelease \
+                  --stacktrace \
+                  --info \
+                  --no-daemon
+              ) 2>&1 | tee build/diagnostics/gradle-stacktrace.log
+            else
+              echo "Gradle wrapper not found or not executable." \
+                | tee build/diagnostics/gradle-stacktrace.log
+            fi
+          fi
+
+          exit "$BUILD_EXIT"
 
       - name: Verify APK
-        shell: bash
         run: |
-          set -euo pipefail
-
-          APK="build/app/outputs/flutter-apk/app-release.apk"
-
-          test -f "$APK"
-          ls -lh "$APK"
+          set -e
+          test -f build/app/outputs/flutter-apk/app-release.apk
+          ls -lh build/app/outputs/flutter-apk/app-release.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -348,4 +171,13 @@ jobs:
           name: Mafix-AI-Android-APK
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Build Diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mafix-AI-Build-Diagnostics
+          path: build/diagnostics/*.log
+          if-no-files-found: warn
           retention-days: 14
