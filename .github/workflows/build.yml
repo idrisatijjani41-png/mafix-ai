@@ -23,17 +23,25 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
+
+      - name: Verify Java runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version
+          javac -version
+          echo "JAVA_HOME=$JAVA_HOME"
 
       - name: Install Android SDK 36
         shell: bash
@@ -62,15 +70,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Flutter version:"
           flutter --version
 
           TEMPLATE="$RUNNER_TEMP/mafix-android-template"
 
           rm -rf "$TEMPLATE"
           mkdir -p "$TEMPLATE"
-
-          echo "Generating a completely fresh Android project..."
 
           flutter create \
             --platforms=android \
@@ -84,15 +89,10 @@ jobs:
             exit 1
           fi
 
-          echo "Removing old Android Gradle configuration..."
           rm -rf android
-
-          echo "Installing fresh Flutter-generated Android project..."
           cp -a "$TEMPLATE/android" ./android
 
-          echo "Fresh Android project installed."
-
-          echo "Generated Android files:"
+          echo "Fresh Flutter Android project generated."
           find android -maxdepth 4 -type f | sort
 
       - name: Configure Android SDK and plugin compatibility
@@ -108,11 +108,10 @@ jobs:
           app = Path("android/app/build.gradle.kts")
 
           if not app.exists():
-              sys.exit("ERROR: Flutter-generated app Gradle file is missing")
+              sys.exit("ERROR: Android app Gradle file missing")
 
           src = app.read_text()
 
-          # Use Android SDK 36 for the application.
           sdk_pattern = re.compile(
               r'(?m)^([ \t]*)compileSdk\s*=.*$'
           )
@@ -124,19 +123,17 @@ jobs:
                   count=1
               )
           else:
-              android_block = re.search(r'\bandroid\s*\{', src)
+              match = re.search(r'\bandroid\s*\{', src)
 
-              if not android_block:
-                  sys.exit("ERROR: Android block not found in app Gradle")
+              if not match:
+                  sys.exit("ERROR: Android block not found")
 
-              position = android_block.end()
               src = (
-                  src[:position]
+                  src[:match.end()]
                   + "\n    compileSdk = 36"
-                  + src[position:]
+                  + src[match.end():]
               )
 
-          # Keep the required MAFIX application identity.
           src = re.sub(
               r'(?m)^([ \t]*)namespace\s*=.*$',
               r'\1namespace = "com.mafixai.app"',
@@ -153,8 +150,6 @@ jobs:
 
           app.write_text(src)
 
-          # Repair actual Flutter plugin Gradle files.
-          # This deliberately avoids parsing Gradle braces.
           pub_cache = Path.home() / ".pub-cache/hosted/pub.dev"
 
           if not pub_cache.exists():
@@ -172,21 +167,21 @@ jobs:
               text = path.read_text()
               original = text
 
-              # Align Java source and target versions to Java 17.
+              # Keep Java bytecode target at 17.
               text = re.sub(
                   r'JavaVersion\.VERSION_(?:1_8|[0-9]+)',
                   'JavaVersion.VERSION_17',
                   text
               )
 
-              # Align explicit Kotlin JVM targets to 17.
+              # Keep explicit Kotlin JVM target at 17.
               text = re.sub(
                   r"""(?m)(jvmTarget\s*=\s*)['"](?:1\.8|[0-9]+)['"]""",
                   r'\1"17"',
                   text
               )
 
-              # Add compileSdk only if the plugin has no declaration.
+              # Add compileSdk only when missing.
               if not re.search(r'\bcompileSdk(?:Version)?\b', text):
                   match = re.search(r'\bandroid\s*\{', text)
 
@@ -211,13 +206,13 @@ jobs:
                   changed += 1
 
           print("----------------------------------")
-          print("Android configuration prepared")
-          print(f"Plugin Gradle files found: {len(plugin_files)}")
-          print(f"Plugin files updated: {changed}")
-          print(f"Missing compileSdk declarations added: {sdk_added}")
+          print(f"Plugin Gradle files: {len(plugin_files)}")
+          print(f"Files updated: {changed}")
+          print(f"compileSdk added: {sdk_added}")
           print("Application ID: com.mafixai.app")
-          print("Application compileSdk: 36")
-          print("Java compatibility: 17")
+          print("Android compileSdk: 36")
+          print("Java/Kotlin plugin target: 17")
+          print("Java runtime: 21")
           print("----------------------------------")
           PY
 
@@ -225,7 +220,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           flutter pub get
 
       - name: Verify generated Android project
@@ -252,9 +246,6 @@ jobs:
           test -d "$ANDROID_HOME/build-tools/36.0.0"
 
           chmod +x android/gradlew
-
-          echo "Android project verification passed."
-          echo "Application ID: com.mafixai.app"
 
           cd android
           ./gradlew --version
@@ -286,7 +277,6 @@ jobs:
             exit 1
           fi
 
-          echo "APK successfully generated:"
           ls -lh "$APK"
 
       - name: Upload APK
